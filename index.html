@@ -40,6 +40,18 @@ h3 .n{color:var(--muted);font-weight:normal}
 .row input.bad{border-color:var(--bad);color:var(--bad)}
 .row .trans-in{background:transparent}
 .row .trans-in::placeholder{color:var(--muted);opacity:.5}
+.cols.r,.row.r{grid-template-columns:16px minmax(0,1.3fr) minmax(0,1fr) 56px 24px 24px 24px}
+.has-groups .cols.r,.has-groups .row.r{grid-template-columns:16px minmax(0,1.3fr) minmax(0,1fr) 56px 24px 24px 84px 24px}
+.row.r button{padding:1px 0;text-align:center}
+.handle{cursor:grab;color:var(--muted);user-select:none;text-align:center;font-size:12px;letter-spacing:-2px}
+.over{outline:2px solid var(--accent);outline-offset:1px;border-radius:4px}
+.grp{border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:6px;margin:8px 0;padding:5px 8px 6px;background:var(--bg)}
+.ghead{display:flex;gap:5px;align-items:center;margin-bottom:3px}
+.ghead .gname{flex:1;min-width:0;font:inherit;font-weight:600;color:var(--text);background:var(--field);border:1px solid var(--line);border-radius:5px;padding:2px 6px}
+.ghead .n{color:var(--muted);font-size:12px;white-space:nowrap}
+.ugh{font-size:12px;color:var(--muted);margin:8px 0 2px}
+.gbar{display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 6px;align-items:center}
+.gbar input{font:inherit;font-size:13px;color:var(--text);border:1px solid var(--line);border-radius:5px;padding:2px 6px}
 .prow{display:grid;grid-template-columns:130px minmax(0,1fr) 26px;gap:5px;align-items:center;margin:3px 0}
 .prow .k{font-size:13px;color:var(--muted)}
 .prow .v{font-size:13px}
@@ -270,7 +282,8 @@ function updateCustomCount() { $('#customCount').textContent = `自訂翻譯 ${O
 
 const state = {
   blocks: [], idx: 0, eol: '\r\n', fileName: '',
-  right: { prompt: [], negative: [], params: DEFAULT_KEYS.map(k => ({ key: k, value: '' })) }
+  right: { prompt: [], negative: [], params: DEFAULT_KEYS.map(k => ({ key: k, value: '' })) },
+  groups: { prompt: [], negative: [] }          // 編輯區的分組：{id, name, collapsed}
 };
 const SECS = [['prompt', 'Prompt'], ['negative', 'Negative prompt']];
 
@@ -305,29 +318,101 @@ function renderLeft() {
   b.params.forEach(p => body.append(h('div', { class: 'prow' }, h('span', { class: 'k' }, p.key + ':'), h('span', { class: 'v' }, p.value), h('span'))));
 }
 
-/* ---- 右：D:F 編輯區 ---- */
-function trimTrailingEmpty(arr) { while (arr.length && !arr[arr.length - 1].word.trim() && !String(arr[arr.length - 1].weight).trim()) arr.pop(); }
-function pushRight(sec, t, ensureTail) {
-  trimTrailingEmpty(state.right[sec]);
-  state.right[sec].push({ word: t.word, weight: t.weight || '' });
+/* ---- 右：D:F 編輯區（含分組與排序） ---- */
+const blankItem = group => ({ word: '', weight: '', group: group || '' });
+const isBlank = t => !t.word.trim() && !String(t.weight).trim();
+let gidSeq = 0, dragging = null;
+
+function cleanBlanks(sec) {                     // 只清掉「未分組」的空白列；組內的空白列保留
+  const arr = state.right[sec];
+  for (let i = arr.length - 1; i >= 0; i--) if (!arr[i].group && isBlank(arr[i])) arr.splice(i, 1);
+}
+function pushRight(sec, t) {
+  cleanBlanks(sec);
+  state.right[sec].push({ word: t.word, weight: t.weight || '', group: '' });
 }
 function setParam(key, value) {
   const p = state.right.params.find(x => x.key === key);
   if (p) p.value = value; else state.right.params.push({ key, value });
 }
+// 匯出順序：未分組 → 各組（依組的上下順序）→ 組內依列的上下順序
+function orderedItems(sec) {
+  const arr = state.right[sec], out = arr.filter(i => !i.group);
+  state.groups[sec].forEach(g => out.push(...arr.filter(i => i.group === g.id)));
+  return out;
+}
+function moveItem(sec, item, dir) {
+  const arr = state.right[sec], box = arr.filter(i => i.group === item.group);
+  const other = box[box.indexOf(item) + dir]; if (!other) return;
+  const a = arr.indexOf(item), b = arr.indexOf(other);
+  [arr[a], arr[b]] = [arr[b], arr[a]]; renderRight(sec);
+}
+function setItemGroup(sec, item, gid) {
+  const arr = state.right[sec]; arr.splice(arr.indexOf(item), 1); item.group = gid; arr.push(item); renderRight(sec);
+}
+function dropBefore(sec, item, target) {
+  if (item === target) return;
+  const arr = state.right[sec]; arr.splice(arr.indexOf(item), 1);
+  item.group = target.group; arr.splice(arr.indexOf(target), 0, item); renderRight(sec);
+}
+function addGroup(sec, name) { const g = { id: 'g' + (++gidSeq), name, collapsed: false }; state.groups[sec].push(g); return g; }
+function moveGroup(sec, g, dir) {
+  const gs = state.groups[sec], i = gs.indexOf(g), j = i + dir; if (j < 0 || j >= gs.length) return;
+  [gs[i], gs[j]] = [gs[j], gs[i]]; renderRight(sec);
+}
+function dropGroupBefore(sec, dg, target) {
+  if (dg === target) return; const gs = state.groups[sec]; gs.splice(gs.indexOf(dg), 1); gs.splice(gs.indexOf(target), 0, dg); renderRight(sec);
+}
+function dissolveGroup(sec, g) {                // 拆組：詞移回未分組，不刪除
+  state.right[sec].forEach(i => { if (i.group === g.id) i.group = ''; });
+  state.groups[sec].splice(state.groups[sec].indexOf(g), 1); renderRight(sec);
+}
+function groupByKeyword(sec, kw) {              // 只收「未分組」且含關鍵字的詞
+  const k = norm(kw); if (!k) return;
+  const hits = state.right[sec].filter(i => !i.group && i.word.trim() && norm(i.word).includes(k));
+  if (!hits.length) return toast(`未分組的詞裡沒有包含「${kw.trim()}」的`, true);
+  const g = state.groups[sec].find(x => norm(x.name) === k) || addGroup(sec, kw.trim());
+  hits.forEach(i => { i.group = g.id; });
+  renderRight(sec); toast(`已把 ${hits.length} 個詞收進「${g.name}」`);
+}
+
+function dragSource(el, payload) {
+  el.addEventListener('dragstart', e => { dragging = payload; e.dataTransfer.setData('text/plain', 'x'); e.dataTransfer.effectAllowed = 'move'; });
+  el.addEventListener('dragend', () => { dragging = null; document.querySelectorAll('.over').forEach(x => x.classList.remove('over')); });
+}
+function dropTarget(el, sec, accept, onDrop) {
+  el.addEventListener('dragover', e => { if (dragging && dragging.sec === sec && accept.includes(dragging.type)) { e.preventDefault(); el.classList.add('over'); } });
+  el.addEventListener('dragleave', () => el.classList.remove('over'));
+  el.addEventListener('drop', e => { e.preventDefault(); e.stopPropagation(); el.classList.remove('over'); if (dragging && dragging.sec === sec && accept.includes(dragging.type)) onDrop(dragging); });
+}
 
 function rightRow(sec, item) {
   const arr = state.right[sec];
+  const handle = h('span', { class: 'handle', title: '拖曳排序（可拖到其他組）', draggable: true, textContent: '⋮⋮' });
+  dragSource(handle, { type: 'item', sec, item });
   const w = h('input', { class: 'in', value: item.word, placeholder: sec === 'prompt' ? '輸入英文提示詞' : '輸入反向提示詞' });
   const tr = h('input', { class: 'trans-in', placeholder: '補翻譯', onchange: e => { setCustom(item.word, e.target.value); refreshTranslations(); } });
   tr._word = () => item.word; tr.value = translate(item.word);
   const wt = h('input', { class: 'in', value: item.weight, inputMode: 'decimal', placeholder: '權重' });
-  const del = h('button', { class: 'small', title: '刪除這列', onclick: () => { arr.splice(arr.indexOf(item), 1); renderRight(sec); } }, '×');
-  const row = h('div', { class: 'row' }, w, tr, wt, del);
+  const kids = [handle, w, tr, wt,
+    h('button', { class: 'small', title: '上移', onclick: () => moveItem(sec, item, -1) }, '▲'),
+    h('button', { class: 'small', title: '下移', onclick: () => moveItem(sec, item, 1) }, '▼')];
+  if (state.groups[sec].length) {
+    const sel = h('select', { title: '移到其他組' },
+      h('option', { value: '', textContent: '未分組' }), state.groups[sec].map(g => h('option', { value: g.id, textContent: g.name })));
+    sel.value = item.group; sel.onchange = () => setItemGroup(sec, item, sel.value);
+    kids.push(sel);
+  }
+  kids.push(h('button', { class: 'small', title: '刪除這列', onclick: () => { arr.splice(arr.indexOf(item), 1); renderRight(sec); } }, '×'));
+  const row = h('div', { class: 'row r' }, kids);
+  dropTarget(row, sec, ['item'], d => dropBefore(sec, d.item, item));
 
   w.addEventListener('input', () => {
     item.word = w.value; tr.value = translate(item.word);
-    if (arr[arr.length - 1] === item && item.word.trim()) { arr.push({ word: '', weight: '' }); $('#list-' + sec).append(rightRow(sec, arr[arr.length - 1])); }
+    if (!item.group && item.word.trim()) {        // 在最後一個空白列輸入 → 自動多一列空白
+      const ug = arr.filter(i => !i.group);
+      if (ug[ug.length - 1] === item) { const b = blankItem(); arr.push(b); $('#ug-' + sec).append(rightRow(sec, b)); }
+    }
     updatePreview();
   });
   w.addEventListener('change', () => {           // 貼上整段、或輸入 (x:1.2) 語法時自動整理
@@ -336,7 +421,7 @@ function rightRow(sec, item) {
     const i = arr.indexOf(item);
     if (i < 0) return;                           // 這列已被重新整理掉（避免重複觸發）
     if (terms.length === 1) { item.word = terms[0].word; if (terms[0].weight) item.weight = terms[0].weight; }
-    else arr.splice(i, 1, ...terms.map(t => ({ word: t.word, weight: t.weight })));
+    else arr.splice(i, 1, ...terms.map(t => ({ word: t.word, weight: t.weight, group: item.group })));
     renderRight(sec); updatePreview();
   });
   wt.addEventListener('input', () => { item.weight = wt.value; wt.classList.toggle('bad', wt.value.trim() !== '' && !Number.isFinite(Number(wt.value))); updatePreview(); });
@@ -344,11 +429,40 @@ function rightRow(sec, item) {
   return row;
 }
 
+function groupBox(sec, g) {
+  const arr = state.right[sec], items = arr.filter(i => i.group === g.id);
+  const handle = h('span', { class: 'handle', title: '拖曳整組排序', draggable: true, textContent: '⋮⋮' });
+  dragSource(handle, { type: 'group', sec, g });
+  const head = h('div', { class: 'ghead' }, handle,
+    h('button', { class: 'small', title: '展開／收合', onclick: () => { g.collapsed = !g.collapsed; renderRight(sec); } }, g.collapsed ? '▸' : '▾'),
+    h('input', { class: 'gname', value: g.name, title: '組名（不會輸出到 txt）', onchange: e => { g.name = e.target.value.trim() || g.name; renderRight(sec); } }),
+    h('span', { class: 'n' }, `${items.filter(i => i.word.trim()).length} 筆`),
+    h('button', { class: 'small', title: '在此組新增一列', onclick: () => { arr.push(blankItem(g.id)); g.collapsed = false; renderRight(sec); } }, '＋'),
+    h('button', { class: 'small', title: '整組上移', onclick: () => moveGroup(sec, g, -1) }, '▲'),
+    h('button', { class: 'small', title: '整組下移', onclick: () => moveGroup(sec, g, 1) }, '▼'),
+    h('button', { class: 'small', title: '拆組：詞移回未分組，不會刪除', onclick: () => dissolveGroup(sec, g) }, '拆組'));
+  dropTarget(head, sec, ['item', 'group'], d => d.type === 'item' ? setItemGroup(sec, d.item, g.id) : dropGroupBefore(sec, d.g, g));
+  const body = h('div');
+  if (!g.collapsed) items.forEach(i => body.append(rightRow(sec, i)));
+  return h('div', { class: 'grp' }, head, body);
+}
+
 function renderRight(sec) {
-  const arr = state.right[sec];
-  if (!arr.length || arr[arr.length - 1].word.trim()) arr.push({ word: '', weight: '' });
+  const arr = state.right[sec], groups = state.groups[sec];
+  cleanBlanks(sec); arr.push(blankItem());
   const list = $('#list-' + sec); list.replaceChildren();
-  arr.forEach(it => list.append(rightRow(sec, it)));
+  list.classList.toggle('has-groups', groups.length > 0);
+  list.append(h('div', { class: 'cols r' }, h('span'), h('span', {}, 'D　詞'), h('span', {}, 'E　翻譯'), h('span', {}, 'F　權重'), h('span'), h('span'),
+    groups.length ? h('span', {}, '組別') : '', h('span')));
+  if (groups.length) {
+    const uh = h('div', { class: 'ugh' }, '未分組（拖到這裡可移出群組）');
+    dropTarget(uh, sec, ['item'], d => setItemGroup(sec, d.item, ''));
+    list.append(uh);
+  }
+  const ug = h('div', { id: 'ug-' + sec });
+  arr.filter(i => !i.group).forEach(i => ug.append(rightRow(sec, i)));
+  list.append(ug);
+  groups.forEach(g => list.append(groupBox(sec, g)));
   $('#cnt-' + sec).textContent = `${arr.filter(t => t.word.trim()).length} 筆`;
   updatePreview();
 }
@@ -384,7 +498,10 @@ function buildRight() {
   const body = $('#rightBody'); body.replaceChildren();
   for (const [sec, title] of SECS) {
     body.append(h('h3', {}, title, h('span', { class: 'n', id: 'cnt-' + sec })));
-    body.append(h('div', { class: 'cols' }, h('span', {}, 'D　詞'), h('span', {}, 'E　翻譯'), h('span', {}, 'F　權重'), h('span')));
+    const kw = h('input', { class: 'in', placeholder: '關鍵字，例如 nose', style: 'width:150px', onkeydown: e => { if (e.key === 'Enter') { groupByKeyword(sec, kw.value); kw.value = ''; } } });
+    body.append(h('div', { class: 'gbar' }, kw,
+      h('button', { class: 'small', title: '把未分組、含此關鍵字的詞收進同一組', onclick: () => { groupByKeyword(sec, kw.value); kw.value = ''; } }, '依關鍵字分組'),
+      h('button', { class: 'small', onclick: () => { const n = (prompt('新組名稱') || '').trim(); if (n) { addGroup(sec, n); renderRight(sec); } } }, '＋ 新增空組')));
     body.append(h('div', { id: 'list-' + sec }));
   }
   body.append(h('h3', {}, '參數', h('span', { class: 'n', id: 'cnt-params' })));
@@ -408,12 +525,13 @@ function buildRight() {
 }
 
 function currentBlockText(eol) {
-  return buildBlock({ prompt: state.right.prompt, negative: state.right.negative, params: state.right.params }, eol || state.eol);
+  return buildBlock({ prompt: orderedItems('prompt'), negative: orderedItems('negative'), params: state.right.params }, eol || state.eol);
 }
 function updatePreview() { const p = $('#preview'); if (p) p.textContent = currentBlockText('\n') || '（編輯區目前沒有內容）'; }
 function clearRight() {
   if (!confirm('確定清空編輯區？')) return;
   state.right = { prompt: [], negative: [], params: DEFAULT_KEYS.map(k => ({ key: k, value: '' })) };
+  state.groups = { prompt: [], negative: [] };
   SECS.forEach(([s]) => renderRight(s)); renderRightParams();
 }
 
