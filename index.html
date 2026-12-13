@@ -39,6 +39,7 @@ h3 .n{color:var(--muted);font-weight:normal}
 .row input.in,.prow .in{background:var(--input-fill)}
 .row input.bad{border-color:var(--bad);color:var(--bad)}
 .row .trans-in{background:transparent}
+.row .trans-in.auto{color:var(--accent)}
 .row .trans-in::placeholder{color:var(--muted);opacity:.5}
 .cols.r,.row.r{grid-template-columns:16px minmax(0,1.3fr) minmax(0,1fr) 56px 24px 24px 24px}
 .has-groups .cols.r,.has-groups .row.r{grid-template-columns:16px minmax(0,1.3fr) minmax(0,1fr) 56px 24px 24px 84px 24px}
@@ -73,6 +74,7 @@ pre{white-space:pre-wrap;word-break:break-all;background:var(--head);padding:8px
   <span id="fileName" class="hint" style="margin:0"></span>
   <span class="spacer"></span>
   <span id="customCount" class="hint" style="margin:0"></span>
+  <button id="btnAuto" class="primary" title="把空白的翻譯用 Google 翻譯補上（藍字＝機器翻譯，可直接改）">自動翻譯空白</button>
   <button id="btnDictOut" title="把你補的翻譯備份成 JSON 檔">匯出自訂翻譯</button>
   <label class="btn" for="dictIn" title="匯入先前備份的自訂翻譯">匯入自訂翻譯</label>
   <input id="dictIn" type="file" accept=".json,application/json">
@@ -242,7 +244,62 @@ function setCustom(word, zh) {
   const k = norm(word); if (!k) return;
   zh = zh.trim();
   if (zh === (DICT[k] || '')) delete custom[k]; else custom[k] = zh;
+  delete auto[k]; saveAuto();                  // 手動改過就不再算機器翻譯
   saveCustom();
+}
+
+/* ---- 機器翻譯（只送出查不到的詞） ---- */
+const AUTO_KEY = 'a1111tool.autoKeys';
+let auto = {};
+try { auto = JSON.parse(localStorage.getItem(AUTO_KEY) || '{}') || {}; } catch (e) { auto = {}; }
+const saveAuto = () => { try { localStorage.setItem(AUTO_KEY, JSON.stringify(auto)); } catch (e) {} };
+const isAuto = word => norm(word).split(',').some(x => auto[x.trim()]) || !!auto[norm(word)];
+function showTr(el) { el.value = translate(el._word()); el.classList.toggle('auto', !!el.value && isAuto(el._word())); }
+
+async function getJson(url) {
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 8000);
+  try { const r = await fetch(url, { signal: ctl.signal }); if (!r.ok) throw new Error('HTTP ' + r.status); return await r.json(); }
+  finally { clearTimeout(timer); }
+}
+async function viaGoogle(q) {                   // 非官方免費端點，不需金鑰
+  const j = await getJson('https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=zh-TW&dt=t&q=' + encodeURIComponent(q));
+  return j[0].map(x => x[0]).join('').trim();
+}
+async function viaMyMemory(q) {                 // 備援：免費，每日有字數上限
+  const j = await getJson('https://api.mymemory.translated.net/get?langpair=en|zh-TW&q=' + encodeURIComponent(q));
+  if (Number(j.responseStatus) !== 200) throw new Error('MyMemory ' + j.responseStatus);
+  return String(j.responseData.translatedText).trim();
+}
+// 畫面上查不到翻譯的詞（群組拆開；略過 <lora:…>、沒有英文字母的詞）
+function missingWords() {
+  const all = [...document.querySelectorAll('.trans-in')].map(el => el._word());
+  const out = new Set();
+  all.filter(w => !translate(w)).forEach(w => {
+    if (w.trim().startsWith('<')) return;
+    norm(w).split(',').map(x => x.trim()).forEach(k => { if (/[a-z]/.test(k) && !translate(k) && !k.startsWith('<')) out.add(k); });
+  });
+  return [...out];
+}
+let translating = false;
+async function autoTranslate() {
+  if (translating) return;
+  const words = missingWords();
+  if (!words.length) return toast('沒有需要翻譯的空白');
+  const btn = $('#btnAuto'); translating = true; btn.disabled = true;
+  let ok = 0, fails = 0, streak = 0;
+  for (let i = 0; i < words.length && streak < 3; i++) {
+    const k = words[i]; btn.textContent = `翻譯中 ${i + 1}/${words.length}`;
+    let zh = '';
+    try { zh = await viaGoogle(k); } catch (e) { try { zh = await viaMyMemory(k); } catch (e2) {} }
+    if (zh && norm(zh) !== k) {
+      if (!translate(k)) { custom[k] = zh; auto[k] = 1; ok++; saveAuto(); saveCustom(); refreshTranslations(); }
+      streak = 0;
+    } else { fails++; if (zh) streak = 0; else streak++; }
+    await new Promise(r => setTimeout(r, 150));
+  }
+  translating = false; btn.disabled = false; btn.textContent = '自動翻譯空白';
+  if (streak >= 3) toast(`已翻譯 ${ok} 個；翻譯服務連續沒有回應，請稍後再試`, true);
+  else toast(`已翻譯 ${ok} 個` + (fails ? `，${fails} 個沒有結果` : ''), !ok);
 }
 
 /* ===================== 參數下拉選項 ===================== */
@@ -289,7 +346,7 @@ const SECS = [['prompt', 'Prompt'], ['negative', 'Negative prompt']];
 
 function refreshTranslations() {
   document.querySelectorAll('.trans-in').forEach(el => {
-    if (el !== document.activeElement) el.value = translate(el._word());
+    if (el !== document.activeElement) showTr(el);
   });
 }
 
@@ -306,7 +363,7 @@ function renderLeft() {
     if (b[sec].length) body.append(h('div', { class: 'cols' }, h('span', {}, 'A　詞'), h('span', {}, 'B　翻譯'), h('span', {}, 'C　權重'), h('span')));
     b[sec].forEach(t => {
       const tr = h('input', { class: 'trans-in', placeholder: '補翻譯', onchange: e => { setCustom(t.word, e.target.value); refreshTranslations(); updatePreview(); } });
-      tr._word = () => t.word; tr.value = translate(t.word);
+      tr._word = () => t.word; showTr(tr);
       body.append(h('div', { class: 'row' },
         h('input', { readOnly: true, value: t.word, title: t.word }), tr,
         h('input', { readOnly: true, value: t.weight }),
@@ -392,7 +449,7 @@ function rightRow(sec, item) {
   dragSource(handle, { type: 'item', sec, item });
   const w = h('input', { class: 'in', value: item.word, placeholder: sec === 'prompt' ? '輸入英文提示詞' : '輸入反向提示詞' });
   const tr = h('input', { class: 'trans-in', placeholder: '補翻譯', onchange: e => { setCustom(item.word, e.target.value); refreshTranslations(); } });
-  tr._word = () => item.word; tr.value = translate(item.word);
+  tr._word = () => item.word; showTr(tr);
   const wt = h('input', { class: 'in', value: item.weight, inputMode: 'decimal', placeholder: '權重' });
   const kids = [handle, w, tr, wt,
     h('button', { class: 'small', title: '上移', onclick: () => moveItem(sec, item, -1) }, '▲'),
@@ -408,7 +465,7 @@ function rightRow(sec, item) {
   dropTarget(row, sec, ['item'], d => dropBefore(sec, d.item, item));
 
   w.addEventListener('input', () => {
-    item.word = w.value; tr.value = translate(item.word);
+    item.word = w.value; showTr(tr);
     if (!item.group && item.word.trim()) {        // 在最後一個空白列輸入 → 自動多一列空白
       const ug = arr.filter(i => !i.group);
       if (ug[ug.length - 1] === item) { const b = blankItem(); arr.push(b); $('#ug-' + sec).append(rightRow(sec, b)); }
@@ -591,10 +648,12 @@ $('#dictIn').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   try {
     const o = JSON.parse(await f.text()); let n = 0;
-    for (const [k, v] of Object.entries(o)) if (typeof v === 'string') { custom[norm(k)] = v; n++; }
-    saveCustom(); refreshTranslations(); toast(`已匯入 ${n} 筆自訂翻譯`);
+    for (const [k, v] of Object.entries(o)) if (typeof v === 'string') { custom[norm(k)] = v; delete auto[norm(k)]; n++; }
+    saveAuto(); saveCustom(); refreshTranslations(); toast(`已匯入 ${n} 筆自訂翻譯`);
   } catch (err) { toast('匯入失敗：不是有效的 JSON', true); }
 });
+
+$('#btnAuto').addEventListener('click', autoTranslate);
 
 /* ---- 初始化 ---- */
 if (!Object.keys(DICT).length) toast('找不到 dictionary.js，翻譯功能無法使用', true);
