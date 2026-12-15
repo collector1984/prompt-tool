@@ -38,6 +38,19 @@ h3 .n{color:var(--muted);font-weight:normal}
 .row input[readonly]{background:transparent;border-color:transparent;padding-left:0}
 .row input.in,.prow .in{background:var(--input-fill)}
 .row input.bad{border-color:var(--bad);color:var(--bad)}
+#page2{max-width:1000px;margin:0 auto;padding:14px 16px}
+#page2 .panel{margin-bottom:14px}
+#page2 input:not([type=checkbox]),#page2 textarea{font:inherit;color:var(--text);background:var(--input-fill);border:1px solid var(--line);border-radius:5px;padding:3px 6px}
+#page2 textarea{width:100%}
+.chip{display:inline-flex;gap:4px;align-items:center;border:1px solid var(--line);border-radius:14px;padding:2px 4px 2px 10px;margin:2px 4px 2px 0}
+.manual{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}
+.manual .wide{flex:1;min-width:180px}
+.combo{margin:4px 0}
+.warn{color:var(--bad)}
+.note{color:var(--muted);font-size:12px}
+.ghead select{font:inherit;font-size:12px;color:var(--text);background:var(--field);border:1px solid var(--line);border-radius:5px}
+.row input.neww{border-color:var(--accent);border-width:2px}
+.name-in{font:inherit;width:170px;color:var(--text);background:var(--input-fill);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
 .row .trans-in{background:transparent}
 .row .trans-in.auto{color:var(--accent)}
 .row .trans-in::placeholder{color:var(--muted);opacity:.5}
@@ -69,6 +82,7 @@ pre{white-space:pre-wrap;word-break:break-all;background:var(--head);padding:8px
 <body>
 <header>
   <h1>A1111 提示詞整理工具</h1>
+  <button id="tab1" class="primary">1 分類</button><button id="tab2">2 差分</button>
   <label class="btn primary" for="fileIn">載入 txt</label>
   <input id="fileIn" type="file" accept=".txt,text/plain">
   <span id="fileName" class="hint" style="margin:0"></span>
@@ -80,7 +94,7 @@ pre{white-space:pre-wrap;word-break:break-all;background:var(--head);padding:8px
   <input id="dictIn" type="file" accept=".json,application/json">
 </header>
 
-<main>
+<main id="page1">
   <section class="panel" id="leftPanel">
     <h2>A:C　載入的內容（參照）
       <span id="blockWrap" style="display:none"><select id="blockSel"></select></span>
@@ -93,10 +107,19 @@ pre{white-space:pre-wrap;word-break:break-all;background:var(--head);padding:8px
     <div class="body" id="rightBody"></div>
   </section>
 </main>
+<div id="page2" style="display:none">
+  <section class="panel"><h2>底圖 <label class="btn" for="baseIn">匯入底圖（txt 或 json）</label><small>沒匯入時使用第 1 頁編輯區</small></h2><div class="body" id="dBase"></div></section>
+  <section class="panel"><h2>差分素材 <button id="libOut">匯出素材庫</button><label class="btn" for="libIn">匯入素材庫</label></h2><div class="body" id="dCats"></div></section>
+  <section class="panel"><h2>互斥清單 <small>一行一對，用 | 分隔，例如 open mouth | closed lips（只警告，不刪除）</small></h2><div class="body"><textarea id="dExcl" rows="3"></textarea></div></section>
+  <section class="panel"><h2>組合 <button id="dExport" class="primary">匯出差分 txt＋json</button></h2><div class="body" id="dCombos"></div></section>
+  <input id="baseIn" type="file" accept=".txt,.json"><input id="libIn" type="file" accept=".json">
+</div>
 <div id="toast"></div>
 <input id="appendIn" type="file" accept=".txt,text/plain">
+<input id="projIn" type="file" accept=".json,application/json">
 
 <script src="dictionary.js"></script>
+<script src="diff.js"></script>
 <script>
 /* ===================== 純邏輯（解析／輸出） ===================== */
 const DICT = (typeof DICTIONARY !== 'undefined') ? DICTIONARY : {};
@@ -386,7 +409,8 @@ function cleanBlanks(sec) {                     // 只清掉「未分組」的�
 }
 function pushRight(sec, t) {
   cleanBlanks(sec);
-  state.right[sec].push({ word: t.word, weight: t.weight || '', group: '' });
+  const c = classify(sec, t);
+  state.right[sec].push({ word: t.word, weight: t.weight || '', group: c.group, newWeight: c.newWeight });
 }
 function setParam(key, value) {
   const p = state.right.params.find(x => x.key === key);
@@ -405,14 +429,16 @@ function moveItem(sec, item, dir) {
   [arr[a], arr[b]] = [arr[b], arr[a]]; renderRight(sec);
 }
 function setItemGroup(sec, item, gid) {
-  const arr = state.right[sec]; arr.splice(arr.indexOf(item), 1); item.group = gid; arr.push(item); renderRight(sec);
+  const arr = state.right[sec]; arr.splice(arr.indexOf(item), 1); if (!gid) forget(sec, item);
+  item.group = gid; arr.push(item); renderRight(sec);
 }
 function dropBefore(sec, item, target) {
   if (item === target) return;
   const arr = state.right[sec]; arr.splice(arr.indexOf(item), 1);
+  if (!target.group) forget(sec, item);
   item.group = target.group; arr.splice(arr.indexOf(target), 0, item); renderRight(sec);
 }
-function addGroup(sec, name) { const g = { id: 'g' + (++gidSeq), name, collapsed: false }; state.groups[sec].push(g); return g; }
+function addGroup(sec, name, category) { const g = { id: 'g' + (++gidSeq), name, category: category || (VCATS.includes(name) ? name : '共用'), collapsed: false }; state.groups[sec].push(g); return g; }
 function moveGroup(sec, g, dir) {
   const gs = state.groups[sec], i = gs.indexOf(g), j = i + dir; if (j < 0 || j >= gs.length) return;
   [gs[i], gs[j]] = [gs[j], gs[i]]; renderRight(sec);
@@ -481,7 +507,9 @@ function rightRow(sec, item) {
     else arr.splice(i, 1, ...terms.map(t => ({ word: t.word, weight: t.weight, group: item.group })));
     renderRight(sec); updatePreview();
   });
-  wt.addEventListener('input', () => { item.weight = wt.value; wt.classList.toggle('bad', wt.value.trim() !== '' && !Number.isFinite(Number(wt.value))); updatePreview(); });
+  if (item.newWeight) { wt.classList.add('neww'); wt.title = '新權重：這個詞以前用過不同的權重，請確認組別'; }
+  w.addEventListener('change', () => learn()); wt.addEventListener('change', () => learn());
+  wt.addEventListener('input', () => { item.newWeight = false; wt.classList.remove('neww'); item.weight = wt.value; wt.classList.toggle('bad', wt.value.trim() !== '' && !Number.isFinite(Number(wt.value))); updatePreview(); });
   w.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); const n = row.nextElementSibling; if (n) n.querySelector('input').focus(); } });
   return row;
 }
@@ -495,6 +523,9 @@ function groupBox(sec, g) {
     h('input', { class: 'gname', value: g.name, title: '組名（不會輸出到 txt）', onchange: e => { g.name = e.target.value.trim() || g.name; renderRight(sec); } }),
     h('span', { class: 'n' }, `${items.filter(i => i.word.trim()).length} 筆`),
     h('button', { class: 'small', title: '在此組新增一列', onclick: () => { arr.push(blankItem(g.id)); g.collapsed = false; renderRight(sec); } }, '＋'),
+    h('select', { title: '大類（差分時整類替換）', onchange: e => { g.category = e.target.value; renderRight(sec); } },
+      CATS.map(c => h('option', { value: c, textContent: c, selected: (g.category || '共用') === c }))),
+    h('button', { class: 'small', title: '把這組存到素材庫（含同名同大類的反向組）', onclick: () => saveGroupAsMaterial(sec, g) }, '存素材'),
     h('button', { class: 'small', title: '整組上移', onclick: () => moveGroup(sec, g, -1) }, '▲'),
     h('button', { class: 'small', title: '整組下移', onclick: () => moveGroup(sec, g, 1) }, '▼'),
     h('button', { class: 'small', title: '拆組：詞移回未分組，不會刪除', onclick: () => dissolveGroup(sec, g) }, '拆組'));
@@ -521,7 +552,7 @@ function renderRight(sec) {
   list.append(ug);
   groups.forEach(g => list.append(groupBox(sec, g)));
   $('#cnt-' + sec).textContent = `${arr.filter(t => t.word.trim()).length} 筆`;
-  updatePreview();
+  learn(); updatePreview();
 }
 
 function paramControl(item) {
@@ -574,22 +605,113 @@ function buildRight() {
     KNOWN_KEYS.map(k => h('option', { value: k, textContent: k })), h('option', { value: '__custom__', textContent: '✎ 自訂名稱…' }));
   body.append(h('div', { class: 'bar' }, add));
   body.append(h('div', { class: 'bar' },
-    h('button', { class: 'primary', onclick: downloadNew, title: '把 D:F 的內容下載成一個新的 txt' }, '匯出為新檔（下載）'),
+    h('input', { id: 'outName', class: 'name-in', placeholder: '檔名（預設 prompt）', value: savedName, oninput: autoSave }),
+    h('button', { class: 'primary', onclick: exportBatch, title: '下載批次產圖用的 txt，以及保存分組的 json' }, '匯出批次 txt＋json'),
+    h('label', { class: 'btn', htmlFor: 'projIn', title: '載回之前匯出的分組 json' }, '匯入分組 json')));
+  body.append(h('div', { class: 'bar' },
+    h('button', { onclick: downloadNew, title: '把 D:F 的內容下載成三行格式的 txt' }, '匯出三行格式'),
     h('button', { onclick: appendToExisting, title: '選一個既有 txt：保留原內容，空一行後接在最底部' }, '附加到既有 txt…'),
     h('button', { onclick: clearRight }, '清空編輯區')));
-  body.append(h('details', { open: true }, h('summary', {}, '輸出預覽'), h('pre', { id: 'preview' })));
-  SECS.forEach(([s]) => renderRight(s)); renderRightParams();
+  body.append(h('details', { open: true }, h('summary', {}, '批次格式預覽（貼到 Neo 的 textbox）'), h('pre', { id: 'batchPreview' }), h('div', { id: 'batchNote', class: 'hint' })));
+  body.append(h('details', {}, h('summary', {}, '三行格式預覽'), h('pre', { id: 'preview' })));
+  SECS.forEach(([s]) => renderRight(s)); renderRightParams(); updatePreview();
 }
 
 function currentBlockText(eol) {
   return buildBlock({ prompt: orderedItems('prompt'), negative: orderedItems('negative'), params: state.right.params }, eol || state.eol);
 }
-function updatePreview() { const p = $('#preview'); if (p) p.textContent = currentBlockText('\n') || '（編輯區目前沒有內容）'; }
+function updatePreview() {
+  const p = $('#preview'); if (!p) return;       // 畫面還沒建好時不存檔
+  p.textContent = currentBlockText('\n') || '（編輯區目前沒有內容）';
+  const { line, skipped } = buildBatchLine();
+  $('#batchPreview').textContent = line || '（編輯區目前沒有內容）';
+  $('#batchNote').textContent = line && skipped.length ? `以下參數不會寫入批次行，請在 Neo 介面設定：${skipped.join('、')}` : '';
+  autoSave();
+}
 function clearRight() {
   if (!confirm('確定清空編輯區？')) return;
-  state.right = { prompt: [], negative: [], params: DEFAULT_KEYS.map(k => ({ key: k, value: '' })) };
+  state.right = emptyRight();
   state.groups = { prompt: [], negative: [] };
   SECS.forEach(([s]) => renderRight(s)); renderRightParams();
+}
+
+/* ===================== 批次格式／專案檔／自動暫存 ===================== */
+const SAVE_KEY = 'a1111tool.autosave';
+const emptyRight = () => ({ prompt: [], negative: [], params: DEFAULT_KEYS.map(k => ({ key: k, value: '' })) });
+
+// 給 Neo「Prompts from File or Textbox」用：一行一個工作。\( \[ 原樣保留，其他反斜線與引號跳脫
+const quote = s => '"' + s.replace(/\\(?![()\[\]])/g, '\\\\').replace(/"/g, '\\"') + '"';
+function buildBatchLine(prompt = orderedItems('prompt'), negative = orderedItems('negative')) {
+  const join = arr => arr.map(termText).filter(Boolean).join(', ').replace(/[\r\n]+/g, ' ');
+  const p = join(prompt), n = join(negative);
+  if (!p && !n) return { line: '', skipped: [] };
+  const out = [], skipped = [];
+  if (p) out.push('--prompt ' + quote(p));
+  if (n) out.push('--negative_prompt ' + quote(n));
+  for (const { key, value } of state.right.params) {
+    const v = String(value).trim(); if (!v) continue;
+    const size = v.match(/^(\d+)\s*x\s*(\d+)$/i);
+    if (key === 'Steps' && /^\d+$/.test(v)) out.push('--steps ' + v);
+    else if (key === 'CFG scale' && /^\d+(\.\d+)?$/.test(v)) out.push('--cfg_scale ' + v);
+    else if (key === 'Seed' && /^-?\d+$/.test(v)) out.push('--seed ' + v);
+    else if (key === 'Sampler') out.push('--sampler_name ' + quote(v));
+    else if (key === 'Size' && size) out.push(`--width ${size[1]} --height ${size[2]}`);
+    else skipped.push(key);
+  }
+  return { line: out.join(' '), skipped };
+}
+
+function snapshot() {
+  return { version: 2, fileName: $('#outName') ? $('#outName').value : '', base: { groups: state.groups, ...state.right } };
+}
+function autoSave() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(snapshot())); } catch (e) {} }
+let savedName = '';
+// 檢查並套用專案檔／暫存內容；格式不對會丟出錯誤，不動目前的資料
+function applySnapshot(o) {
+  const b = o && o.base;
+  if (!b || ![b.prompt, b.negative, b.params].every(Array.isArray)) throw new Error('不是分組專案檔');
+  const str = v => String(v ?? '');
+  const groups = {}, right = {};
+  for (const [sec] of SECS) {
+    groups[sec] = ((b.groups || {})[sec] || []).map(g => ({ id: str(g.id), name: str(g.name), category: CATS.includes(g.category) ? g.category : '共用', collapsed: !!g.collapsed }));
+    const ids = new Set(groups[sec].map(g => g.id));
+    right[sec] = b[sec].map(i => ({ word: str(i.word), weight: str(i.weight), group: ids.has(i.group) ? i.group : '' }));
+  }
+  right.params = b.params.map(p => ({ key: str(p.key), value: str(p.value) }));
+  state.right = right; state.groups = groups;
+  gidSeq = Math.max(0, ...SECS.flatMap(([s]) => groups[s].map(g => parseInt(g.id.slice(1), 10) || 0)));
+  savedName = str(o.fileName);
+}
+function restoreAutoSave() {
+  try { const t = localStorage.getItem(SAVE_KEY); if (t) applySnapshot(JSON.parse(t)); } catch (e) {}
+}
+
+function outName() {
+  return ($('#outName').value.trim().replace(/[\\/:*?"<>|]/g, '_').replace(/\.(txt|json)$/i, '')) || 'prompt';
+}
+function exportBatch() {
+  const { line, skipped } = buildBatchLine(); if (!line) return toast('編輯區沒有內容可匯出', true);
+  const data = snapshot(); data.translations = {};
+  SECS.forEach(([s]) => state.right[s].forEach(i => { const zh = translate(i.word); if (zh) data.translations[norm(i.word)] = zh; }));
+  const name = outName(); learn();
+  data.library = lib.materials; data.exclusions = lib.exclusions;
+  download(name + '.txt', line + '\r\n');
+  setTimeout(() => download(name + '.json', JSON.stringify(data, null, 1)), 300);
+  toast(`已下載 ${name}.txt 和 ${name}.json` + (skipped.length ? `（未寫入批次行：${skipped.join('、')}）` : ''));
+}
+async function importProject(e) {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    const o = JSON.parse(await f.text());
+    const has = SECS.some(([s]) => state.right[s].some(i => i.word.trim()));
+    if (has && !confirm('匯入會取代目前編輯區的內容，確定嗎？')) return;
+    applySnapshot(o); mergeLibrary(o); $('#dExcl').value = lib.exclusions;
+    for (const [k, v] of Object.entries(o.translations || {})) if (typeof v === 'string' && !translate(k)) custom[norm(k)] = v;
+    saveCustom();
+    $('#outName').value = savedName || f.name.replace(/\.json$/i, '');
+    SECS.forEach(([s]) => renderRight(s)); renderRightParams(); refreshTranslations();
+    toast(`已載入 ${f.name}`);
+  } catch (err) { toast('匯入失敗：不是有效的分組專案檔', true); }
 }
 
 /* ---- 匯出 ---- */
@@ -599,7 +721,8 @@ function download(name, text) {
 }
 function downloadNew() {
   const txt = currentBlockText(); if (!txt) return toast('編輯區沒有內容可匯出', true);
-  download('prompt.txt', txt); toast('已下載 prompt.txt');
+  const name = outName() + '.txt';
+  download(name, txt); toast('已下載 ' + name);
 }
 async function appendToExisting() {
   const txt = currentBlockText(); if (!txt) return toast('編輯區沒有內容可匯出', true);
@@ -657,7 +780,8 @@ $('#btnAuto').addEventListener('click', autoTranslate);
 
 /* ---- 初始化 ---- */
 if (!Object.keys(DICT).length) toast('找不到 dictionary.js，翻譯功能無法使用', true);
-updateCustomCount(); renderLeft(); buildRight();
+$('#projIn').addEventListener('change', importProject);
+restoreAutoSave(); updateCustomCount(); renderLeft(); buildRight(); initDiff();
 </script>
 </body>
 </html>
