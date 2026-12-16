@@ -1,0 +1,797 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A1111 提示詞整理工具</title>
+<style>
+:root{
+  --bg:#f4f5f7; --panel:#ffffff; --text:#1f2430; --muted:#6b7280; --line:#dfe3ea;
+  --accent:#2f5fd0; --accent-text:#ffffff; --head:#eef1f6; --bad:#d6336c; --ok:#1c7c4d; --field:#ffffff; --input-fill:#fff8e1;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#14161b; --panel:#1d2027; --text:#e6e8ee; --muted:#9aa3b2; --line:#323744;
+    --accent:#6b93f0; --accent-text:#10131a; --head:#262a33; --bad:#ff7aa8; --ok:#5fd39b; --field:#14161b; --input-fill:#2a2616; }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,"Noto Sans TC","Microsoft JhengHei",sans-serif}
+header{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;padding:12px 16px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+header h1{font-size:17px;margin:0 8px 0 0}
+.spacer{flex:1}
+button,.btn{font:inherit;border:1px solid var(--line);background:var(--panel);color:var(--text);padding:5px 11px;border-radius:6px;cursor:pointer}
+button:hover,.btn:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);color:var(--accent-text);border-color:var(--accent)}
+button.small{padding:1px 7px;font-size:12px}
+input[type=file]{display:none}
+main{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:14px 16px;align-items:start}
+@media (max-width:980px){ main{grid-template-columns:1fr} }
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.panel>h2{margin:0;padding:9px 12px;font-size:14px;background:var(--head);border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.panel>h2 small{color:var(--muted);font-weight:normal}
+.body{padding:8px 12px 14px}
+h3{font-size:13px;margin:14px 0 6px;display:flex;align-items:center;gap:8px}
+h3 .n{color:var(--muted);font-weight:normal}
+.cols,.row{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) 62px 26px;gap:5px;align-items:center}
+.cols{font-size:12px;color:var(--muted);padding:0 0 2px}
+.row{margin:3px 0}
+.row input,.row select,.prow select,.prow input{width:100%;min-width:0;font:inherit;color:var(--text);background:var(--field);border:1px solid var(--line);border-radius:5px;padding:3px 6px}
+.row input[readonly]{background:transparent;border-color:transparent;padding-left:0}
+.row input.in,.prow .in{background:var(--input-fill)}
+.row input.bad{border-color:var(--bad);color:var(--bad)}
+#page2{max-width:1000px;margin:0 auto;padding:14px 16px}
+#page2 .panel{margin-bottom:14px}
+#page2 input:not([type=checkbox]),#page2 textarea{font:inherit;color:var(--text);background:var(--input-fill);border:1px solid var(--line);border-radius:5px;padding:3px 6px}
+#page2 textarea{width:100%}
+.chip{display:inline-flex;gap:4px;align-items:center;border:1px solid var(--line);border-radius:14px;padding:2px 4px 2px 10px;margin:2px 4px 2px 0}
+.manual{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}
+.manual .wide{flex:1;min-width:180px}
+.combo{margin:4px 0}
+.warn{color:var(--bad)}
+.note{color:var(--muted);font-size:12px}
+.ghead select{font:inherit;font-size:12px;color:var(--text);background:var(--field);border:1px solid var(--line);border-radius:5px}
+.size{width:150px}
+.chip .size{width:84px;font-size:12px}
+.blk{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:4px 8px;border:1px solid var(--line);border-radius:6px;margin:4px 0;background:var(--bg)}
+.blk .ghead{flex:1;margin:0;min-width:0}
+.blk.sub{margin-left:24px;color:var(--muted);font-size:12px}
+.blk .wide{flex:1;min-width:0}
+.slot{border:1px solid var(--line);border-left:4px solid var(--ok);border-radius:6px;margin:6px 0;padding:6px 8px;background:var(--panel)}
+.row input.neww{border-color:var(--accent);border-width:2px}
+.name-in{font:inherit;width:170px;color:var(--text);background:var(--input-fill);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
+.row .trans-in{background:transparent}
+.row .trans-in.auto{color:var(--accent)}
+.row .trans-in::placeholder{color:var(--muted);opacity:.5}
+.cols.r,.row.r{grid-template-columns:16px minmax(0,1.3fr) minmax(0,1fr) 56px 24px 24px 24px}
+.has-groups .cols.r,.has-groups .row.r{grid-template-columns:16px minmax(0,1.3fr) minmax(0,1fr) 56px 24px 24px 84px 24px}
+.row.r button{padding:1px 0;text-align:center}
+.handle{cursor:grab;color:var(--muted);user-select:none;text-align:center;font-size:12px;letter-spacing:-2px}
+.over{outline:2px solid var(--accent);outline-offset:1px;border-radius:4px}
+.grp{border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:6px;margin:8px 0;padding:5px 8px 6px;background:var(--bg)}
+.ghead{display:flex;gap:5px;align-items:center;margin-bottom:3px}
+.ghead .gname{flex:1;min-width:0;font:inherit;font-weight:600;color:var(--text);background:var(--field);border:1px solid var(--line);border-radius:5px;padding:2px 6px}
+.ghead .n{color:var(--muted);font-size:12px;white-space:nowrap}
+.ugh{font-size:12px;color:var(--muted);margin:8px 0 2px}
+.gbar{display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 6px;align-items:center}
+.gbar input{font:inherit;font-size:13px;color:var(--text);border:1px solid var(--line);border-radius:5px;padding:2px 6px}
+.prow{display:grid;grid-template-columns:130px minmax(0,1fr) 26px;gap:5px;align-items:center;margin:3px 0}
+.prow .k{font-size:13px;color:var(--muted)}
+.prow .v{font-size:13px}
+.hint{color:var(--muted);margin:12px 0}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;align-items:center}
+details{margin-top:12px}
+pre{white-space:pre-wrap;word-break:break-all;background:var(--head);padding:8px;border-radius:6px;font:12px/1.5 ui-monospace,Consolas,monospace;max-height:260px;overflow:auto}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ok);color:#fff;padding:7px 14px;border-radius:8px;opacity:0;transition:opacity .25s;pointer-events:none;max-width:90vw}
+#toast.show{opacity:1}
+#toast.err{background:var(--bad)}
+.dz{outline:2px dashed var(--accent);outline-offset:-6px}
+</style>
+</head>
+<body>
+<header>
+  <h1>A1111 提示詞整理工具</h1>
+  <button id="tab1" class="primary">1 分類</button><button id="tab2">2 差分</button>
+  <label class="btn primary" for="fileIn">載入 txt</label>
+  <input id="fileIn" type="file" accept=".txt,text/plain">
+  <span id="fileName" class="hint" style="margin:0"></span>
+  <span class="spacer"></span>
+  <span id="customCount" class="hint" style="margin:0"></span>
+  <button id="btnAuto" class="primary" title="把空白的翻譯用 Google 翻譯補上（藍字＝機器翻譯，可直接改）">自動翻譯空白</button>
+  <button id="btnDictOut" title="把你補的翻譯備份成 JSON 檔">匯出自訂翻譯</button>
+  <label class="btn" for="dictIn" title="匯入先前備份的自訂翻譯">匯入自訂翻譯</label>
+  <input id="dictIn" type="file" accept=".json,application/json">
+</header>
+
+<main id="page1">
+  <section class="panel" id="leftPanel">
+    <h2>A:C　載入的內容（參照）
+      <span id="blockWrap" style="display:none"><select id="blockSel"></select></span>
+    </h2>
+    <div class="body" id="leftBody"></div>
+  </section>
+
+  <section class="panel">
+    <h2>D:F　編輯區（匯出來源）<small>黃底欄位可輸入</small></h2>
+    <div class="body" id="rightBody"></div>
+  </section>
+</main>
+<div id="page2" style="display:none">
+  <section class="panel"><h2>素材庫 <button id="libOut">匯出素材庫</button><label class="btn" for="libIn">匯入素材庫</label><small>第 1 頁分好大類的組會自動進來；內容和順序與第 1 頁共用</small></h2></section>
+  <section class="panel"><h2>Prompt 正向 <small>拖曳 ⋮⋮ 或按 ▲▼ 調整順序</small></h2><div class="body" id="dSide-prompt"></div></section>
+  <section class="panel"><h2>Negative prompt 反向 <small>預設不變動，要變動再勾選素材</small></h2><div class="body" id="dSide-negative"></div></section>
+  <section class="panel"><h2>互斥清單 <small>一行一對，用 | 分隔，例如 open mouth | closed lips（只警告，不刪除）</small></h2><div class="body"><textarea id="dExcl" rows="3"></textarea></div></section>
+  <section class="panel"><h2>組合 <button id="dExport" class="primary">匯出差分 txt＋json</button></h2><div class="body" id="dCombos"></div></section>
+  <input id="libIn" type="file" accept=".json">
+</div>
+<div id="toast"></div>
+<input id="appendIn" type="file" accept=".txt,text/plain">
+<input id="projIn" type="file" accept=".json,application/json">
+
+<script src="dictionary.js"></script>
+<script src="diff.js"></script>
+<script>
+/* ===================== 純邏輯（解析／輸出） ===================== */
+const DICT = (typeof DICTIONARY !== 'undefined') ? DICTIONARY : {};
+
+// 比對用：小寫、底線視為空白、去掉跳脫反斜線
+const norm = s => String(s).trim().toLowerCase().replace(/\\/g, '').replace(/[\s_]+/g, ' ');
+
+// 找出位置 i 的 ( 或 [ 對應的結尾括號位置，沒有則 -1（略過 \( 這類跳脫）
+function closeIdx(s, i) {
+  const open = s[i], close = open === '(' ? ')' : ']';
+  let depth = 0;
+  for (let j = i; j < s.length; j++) {
+    if (s[j] === '\\') { j++; continue; }
+    if (s[j] === open) depth++;
+    else if (s[j] === close) { depth--; if (depth === 0) return j; }
+  }
+  return -1;
+}
+
+// 在最外層的逗號切開（括號 () [] 內的逗號不切）
+function splitTop(s) {
+  const out = []; let depth = 0, start = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '\\') { i++; continue; }
+    if (c === '(' || c === '[') depth++;
+    else if (c === ')' || c === ']') depth = Math.max(0, depth - 1);
+    else if (c === ',' && depth === 0) { out.push(s.slice(start, i)); start = i + 1; }
+  }
+  out.push(s.slice(start));
+  // 括號沒配對好時，改用單純逗號切，避免整段被吞掉
+  if (depth !== 0) return s.split(',');
+  return out;
+}
+
+// 參數行：在雙引號外的逗號切開
+function splitQuoted(s) {
+  const out = []; let inQ = false, start = 0;
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === '"') inQ = !inQ;
+    else if (s[i] === ',' && !inQ) { out.push(s.slice(start, i)); start = i + 1; }
+  }
+  out.push(s.slice(start));
+  return out;
+}
+
+const fmtW = w => String(Number(w.toFixed(2)));
+
+// 一個詞 → {word, weight}。(x:1.6)→x/1.6；(x)→1.1；((x))→1.21；[x]→0.91；(a, b:1.2)→"a, b"/1.2
+function parseTerm(tok) {
+  let s = tok.trim(), mult = 1, layers = 0, explicit = null;
+  for (;;) {
+    if (s.length > 1 && s[0] === '(' && closeIdx(s, 0) === s.length - 1) {
+      const inner = s.slice(1, -1);
+      const m = inner.match(/^([\s\S]*):\s*(-?\d*\.?\d+)\s*$/);
+      if (m) { explicit = m[2]; mult *= parseFloat(m[2]); s = m[1].trim(); layers++; break; }
+      mult *= 1.1; layers++; s = inner.trim(); continue;
+    }
+    if (s.length > 1 && s[0] === '[' && closeIdx(s, 0) === s.length - 1 && !s.includes(':')) {
+      mult /= 1.1; layers++; s = s.slice(1, -1).trim(); continue;
+    }
+    break;
+  }
+  let weight = '';
+  if (layers === 1 && explicit !== null) weight = explicit;           // 原樣保留，如 1.60
+  else if (layers > 0 && Math.abs(mult - 1) > 1e-9) weight = fmtW(mult);
+  return { word: s, weight };
+}
+
+const parseTerms = text => splitTop(text).map(parseTerm).filter(t => t.word !== '');
+
+function parseParams(line) {
+  return splitQuoted(line).map(p => p.trim()).filter(Boolean).map(p => {
+    const i = p.indexOf(': ');
+    return i < 0 ? { key: p.replace(/:$/, ''), value: '' } : { key: p.slice(0, i), value: p.slice(i + 2).trim() };
+  });
+}
+
+// 整份 txt → 多個區塊（一般只有 1 個；批次檔會有多個，以空行/參數行分隔）
+function parseTxt(text) {
+  const eol = text.includes('\r\n') ? '\r\n' : (text.includes('\n') ? '\n' : null);
+  const blocks = []; let cur = null;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim(); if (!line) continue;
+    if (/^Negative prompt:/i.test(line)) {
+      if (!cur) blocks.push(cur = { p: '', n: null, s: null });
+      cur.n = (cur.n ? cur.n + ' ' : '') + line.replace(/^Negative prompt:\s*/i, '');
+    } else if (/^Steps:\s/.test(line)) {
+      if (!cur) blocks.push(cur = { p: '', n: null, s: null });
+      cur.s = line;
+    } else {
+      if (!cur || cur.s !== null || cur.n !== null) blocks.push(cur = { p: '', n: null, s: null });
+      cur.p = cur.p ? cur.p + ' ' + line : line;
+    }
+  }
+  return {
+    eol,
+    blocks: blocks.map(b => ({
+      prompt: parseTerms(b.p),
+      negative: b.n ? parseTerms(b.n) : [],
+      params: b.s ? parseParams(b.s) : []
+    }))
+  };
+}
+
+const cleanW = w => { const t = String(w ?? '').trim(); return t !== '' && Number.isFinite(Number(t)) ? t : ''; };
+const termText = t => { const w = t.word.trim(); if (!w) return ''; const x = cleanW(t.weight); return x ? `(${w}:${x})` : w; };
+
+function buildBlock({ prompt, negative, params }, eol) {
+  const lines = [];
+  const p = prompt.map(termText).filter(Boolean).join(', ');
+  const n = negative.map(termText).filter(Boolean).join(', ');
+  const s = params.filter(x => x.key.trim() && String(x.value).trim() !== '').map(x => `${x.key.trim()}: ${String(x.value).trim()}`).join(', ');
+  if (p) lines.push(p);
+  if (n) lines.push('Negative prompt: ' + n);
+  if (s) lines.push(s);
+  return lines.length ? lines.join(eol) + eol : '';
+}
+
+// 既有檔案有內容 → 保留原內容，空一行後接在最底部；空檔 → 直接寫入
+function mergeAppend(existing, block, fallbackEol) {
+  if (!existing.trim()) return block;
+  const eol = existing.includes('\r\n') ? '\r\n' : (existing.includes('\n') ? '\n' : fallbackEol);
+  return existing.replace(/\s+$/, '') + eol + eol + block.replace(/\r?\n/g, eol);
+}
+
+/* ===================== 翻譯（內建詞庫 + 瀏覽器內自訂） ===================== */
+const LS_KEY = 'a1111tool.customDict';
+let custom = {};
+try { custom = JSON.parse(localStorage.getItem(LS_KEY) || '{}') || {}; } catch (e) { custom = {}; }
+const saveCustom = () => { try { localStorage.setItem(LS_KEY, JSON.stringify(custom)); } catch (e) {} updateCustomCount(); };
+
+function translate(word) {
+  const k = norm(word); if (!k) return '';
+  if (custom[k] !== undefined) return custom[k];
+  if (DICT[k]) return DICT[k];
+  if (k.includes(',')) {                       // 群組：每個詞都查得到才顯示
+    const parts = k.split(',').map(x => x.trim()).filter(Boolean);
+    const tr = parts.map(p => custom[p] !== undefined ? custom[p] : DICT[p]);
+    if (tr.length && tr.every(Boolean)) return tr.join('、');
+  }
+  return '';
+}
+function setCustom(word, zh) {
+  const k = norm(word); if (!k) return;
+  zh = zh.trim();
+  if (zh === (DICT[k] || '')) delete custom[k]; else custom[k] = zh;
+  delete auto[k]; saveAuto();                  // 手動改過就不再算機器翻譯
+  saveCustom();
+}
+
+/* ---- 機器翻譯（只送出查不到的詞） ---- */
+const AUTO_KEY = 'a1111tool.autoKeys';
+let auto = {};
+try { auto = JSON.parse(localStorage.getItem(AUTO_KEY) || '{}') || {}; } catch (e) { auto = {}; }
+const saveAuto = () => { try { localStorage.setItem(AUTO_KEY, JSON.stringify(auto)); } catch (e) {} };
+const isAuto = word => norm(word).split(',').some(x => auto[x.trim()]) || !!auto[norm(word)];
+function showTr(el) { el.value = translate(el._word()); el.classList.toggle('auto', !!el.value && isAuto(el._word())); }
+
+async function getJson(url) {
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 8000);
+  try { const r = await fetch(url, { signal: ctl.signal }); if (!r.ok) throw new Error('HTTP ' + r.status); return await r.json(); }
+  finally { clearTimeout(timer); }
+}
+async function viaGoogle(q) {                   // 非官方免費端點，不需金鑰
+  const j = await getJson('https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=zh-TW&dt=t&q=' + encodeURIComponent(q));
+  return j[0].map(x => x[0]).join('').trim();
+}
+async function viaMyMemory(q) {                 // 備援：免費，每日有字數上限
+  const j = await getJson('https://api.mymemory.translated.net/get?langpair=en|zh-TW&q=' + encodeURIComponent(q));
+  if (Number(j.responseStatus) !== 200) throw new Error('MyMemory ' + j.responseStatus);
+  return String(j.responseData.translatedText).trim();
+}
+// 畫面上查不到翻譯的詞（群組拆開；略過 <lora:…>、沒有英文字母的詞）
+function missingWords() {
+  const all = [...document.querySelectorAll('.trans-in')].map(el => el._word());
+  const out = new Set();
+  all.filter(w => !translate(w)).forEach(w => {
+    if (w.trim().startsWith('<')) return;
+    norm(w).split(',').map(x => x.trim()).forEach(k => { if (/[a-z]/.test(k) && !translate(k) && !k.startsWith('<')) out.add(k); });
+  });
+  return [...out];
+}
+let translating = false;
+async function autoTranslate() {
+  if (translating) return;
+  const words = missingWords();
+  if (!words.length) return toast('沒有需要翻譯的空白');
+  const btn = $('#btnAuto'); translating = true; btn.disabled = true;
+  let ok = 0, fails = 0, streak = 0;
+  for (let i = 0; i < words.length && streak < 3; i++) {
+    const k = words[i]; btn.textContent = `翻譯中 ${i + 1}/${words.length}`;
+    let zh = '';
+    try { zh = await viaGoogle(k); } catch (e) { try { zh = await viaMyMemory(k); } catch (e2) {} }
+    if (zh && norm(zh) !== k) {
+      if (!translate(k)) { custom[k] = zh; auto[k] = 1; ok++; saveAuto(); saveCustom(); refreshTranslations(); }
+      streak = 0;
+    } else { fails++; if (zh) streak = 0; else streak++; }
+    await new Promise(r => setTimeout(r, 150));
+  }
+  translating = false; btn.disabled = false; btn.textContent = '自動翻譯空白';
+  if (streak >= 3) toast(`已翻譯 ${ok} 個；翻譯服務連續沒有回應，請稍後再試`, true);
+  else toast(`已翻譯 ${ok} 個` + (fails ? `，${fails} 個沒有結果` : ''), !ok);
+}
+
+/* ===================== 參數下拉選項 ===================== */
+// 取樣器、排程為 A1111 / Forge 常見名稱（config.json 並未列出可用清單）；放大演算法的 R-ESRGAN、DAT 來自 config.json；
+// 清單以外的值可選「自訂…」輸入。
+const OPTIONS = {
+  'Sampler': ['Euler a','Euler','DPM++ 2M','DPM++ SDE','DPM++ 2M SDE','DPM++ 2M SDE Heun','DPM++ 2S a','DPM++ 3M SDE','LMS','Heun','DPM2','DPM2 a','DPM fast','DPM adaptive','Restart','DDIM','DDIM CFG++','PLMS','UniPC','LCM'],
+  'Schedule type': ['Automatic','Uniform','Karras','Exponential','Polyexponential','SGM Uniform','KL Optimal','Align Your Steps','Align Your Steps GITS','Align Your Steps 11','Align Your Steps 32','Simple','Normal','DDIM','Beta'],
+  'Size': ['512x512','512x768','768x512','768x768','768x1152','1152x768','832x1216','1216x832','896x1152','1152x896','1024x1024','768x1344','1344x768'],
+  'Steps': ['15','20','24','25','26','28','30','32','35','40','50'],
+  'CFG scale': ['1.0','2.0','3.0','3.5','4.0','4.5','5.0','5.5','6.0','6.5','7.0','7.5','8.0','9.0','10.0','12.0'],
+  'Clip skip': ['1','2'],
+  'Model': ['compare-wai17-v70-b035'],                       // config.json 的 sd_model_checkpoint
+  'Denoising strength': ['0.3','0.4','0.5','0.6','0.7'],
+  'Hires upscale': ['1.25','1.5','2','2.5'],
+  'Hires upscaler': ['Latent','Latent (antialiased)','Latent (bicubic)','Latent (bicubic antialiased)','Latent (nearest)','Latent (nearest-exact)','None','Lanczos','Nearest','R-ESRGAN 4x+','R-ESRGAN 4x+ Anime6B','DAT x2','DAT x3','DAT x4']
+};
+const DEFAULT_KEYS = ['Steps','Sampler','Schedule type','CFG scale','Seed','Size','Model hash','Model','Version'];
+const KNOWN_KEYS = ['Steps','Sampler','Schedule type','CFG scale','Seed','Size','Model hash','Model','Clip skip','Denoising strength','Hires upscale','Hires steps','Hires upscaler','Version'];
+
+/* ===================== 介面 ===================== */
+const $ = s => document.querySelector(s);
+function h(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e[k] = v;
+  }
+  kids.flat().forEach(c => e.append(c));
+  return e;
+}
+let toastTimer;
+function toast(msg, err) {
+  const t = $('#toast'); t.textContent = msg; t.className = 'show' + (err ? ' err' : '');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.className = '', 3200);
+}
+function updateCustomCount() { $('#customCount').textContent = `自訂翻譯 ${Object.keys(custom).length} 筆`; }
+
+const state = {
+  blocks: [], idx: 0, eol: '\r\n', fileName: '',
+  right: { prompt: [], negative: [], params: DEFAULT_KEYS.map(k => ({ key: k, value: '' })) },
+  groups: { prompt: [], negative: [] }          // 編輯區的分組：{id, name, collapsed}
+};
+const SECS = [['prompt', 'Prompt'], ['negative', 'Negative prompt']];
+
+function refreshTranslations() {
+  document.querySelectorAll('.trans-in').forEach(el => {
+    if (el !== document.activeElement) showTr(el);
+  });
+}
+
+/* ---- 左：A:C 參照區 ---- */
+function renderLeft() {
+  const body = $('#leftBody'); body.replaceChildren();
+  const wrap = $('#blockWrap');
+  if (!state.blocks.length) { wrap.style.display = 'none'; body.append(h('p', { class: 'hint' }, '尚未載入檔案：按左上角「載入 txt」，或把 txt 拖進這個區塊。')); return; }
+  wrap.style.display = state.blocks.length > 1 ? '' : 'none';
+  const b = state.blocks[state.idx];
+  for (const [sec, title] of SECS) {
+    body.append(h('h3', {}, title, h('span', { class: 'n' }, `${b[sec].length} 筆`),
+      b[sec].length ? h('button', { class: 'small', onclick: () => { b[sec].forEach(t => pushRight(sec, t, false)); renderRight(sec); toast(`已複製 ${b[sec].length} 筆到編輯區`); } }, '全部複製 →') : ''));
+    if (b[sec].length) body.append(h('div', { class: 'cols' }, h('span', {}, 'A　詞'), h('span', {}, 'B　翻譯'), h('span', {}, 'C　權重'), h('span')));
+    b[sec].forEach(t => {
+      const tr = h('input', { class: 'trans-in', placeholder: '補翻譯', onchange: e => { setCustom(t.word, e.target.value); refreshTranslations(); updatePreview(); } });
+      tr._word = () => t.word; showTr(tr);
+      body.append(h('div', { class: 'row' },
+        h('input', { readOnly: true, value: t.word, title: t.word }), tr,
+        h('input', { readOnly: true, value: t.weight }),
+        h('button', { class: 'small', title: '複製到編輯區', onclick: () => { pushRight(sec, t, true); renderRight(sec); } }, '→')));
+    });
+  }
+  body.append(h('h3', {}, '參數', h('span', { class: 'n' }, `${b.params.length} 項`),
+    b.params.length ? h('button', { class: 'small', onclick: () => { b.params.forEach(p => setParam(p.key, p.value)); renderRightParams(); toast('已帶入參數'); } }, '全部帶入 →') : ''));
+  b.params.forEach(p => body.append(h('div', { class: 'prow' }, h('span', { class: 'k' }, p.key + ':'), h('span', { class: 'v' }, p.value), h('span'))));
+}
+
+/* ---- 右：D:F 編輯區（含分組與排序） ---- */
+const blankItem = group => ({ word: '', weight: '', group: group || '' });
+const isBlank = t => !t.word.trim() && !String(t.weight).trim();
+let gidSeq = 0, dragging = null;
+
+function cleanBlanks(sec) {                     // 只清掉「未分組」的空白列；組內的空白列保留
+  const arr = state.right[sec];
+  for (let i = arr.length - 1; i >= 0; i--) if (!arr[i].group && isBlank(arr[i])) arr.splice(i, 1);
+}
+function pushRight(sec, t) {
+  cleanBlanks(sec);
+  const c = classify(sec, t);
+  state.right[sec].push({ word: t.word, weight: t.weight || '', group: c.group, newWeight: c.newWeight });
+}
+function setParam(key, value) {
+  const p = state.right.params.find(x => x.key === key);
+  if (p) p.value = value; else state.right.params.push({ key, value });
+}
+// 匯出順序：未分組 → 各組（依組的上下順序）→ 組內依列的上下順序
+function orderedItems(sec) {
+  const arr = state.right[sec], out = arr.filter(i => !i.group);
+  state.groups[sec].forEach(g => out.push(...arr.filter(i => i.group === g.id)));
+  return out;
+}
+function moveItem(sec, item, dir) {
+  const arr = state.right[sec], box = arr.filter(i => i.group === item.group);
+  const other = box[box.indexOf(item) + dir]; if (!other) return;
+  const a = arr.indexOf(item), b = arr.indexOf(other);
+  [arr[a], arr[b]] = [arr[b], arr[a]]; renderRight(sec);
+}
+function setItemGroup(sec, item, gid) {
+  const arr = state.right[sec]; arr.splice(arr.indexOf(item), 1); if (!gid) forget(sec, item);
+  item.group = gid; arr.push(item); renderRight(sec);
+}
+function dropBefore(sec, item, target) {
+  if (item === target) return;
+  const arr = state.right[sec]; arr.splice(arr.indexOf(item), 1);
+  if (!target.group) forget(sec, item);
+  item.group = target.group; arr.splice(arr.indexOf(target), 0, item); renderRight(sec);
+}
+function addGroup(sec, name, category) { const g = { id: 'g' + (++gidSeq), name, category: category || (VCATS.includes(name) ? name : 'commons'), collapsed: false }; state.groups[sec].push(g); return g; }
+function moveGroup(sec, g, dir) {
+  const gs = state.groups[sec], i = gs.indexOf(g), j = i + dir; if (j < 0 || j >= gs.length) return;
+  [gs[i], gs[j]] = [gs[j], gs[i]]; renderRight(sec);
+}
+function dropGroupBefore(sec, dg, target) {
+  if (dg === target) return; const gs = state.groups[sec]; gs.splice(gs.indexOf(dg), 1); gs.splice(gs.indexOf(target), 0, dg); renderRight(sec);
+}
+function dissolveGroup(sec, g) {                // 拆組：詞移回未分組，不刪除
+  state.right[sec].forEach(i => { if (i.group === g.id) i.group = ''; });
+  state.groups[sec].splice(state.groups[sec].indexOf(g), 1); renderRight(sec);
+}
+function groupByKeyword(sec, kw) {              // 只收「未分組」且含關鍵字的詞
+  const k = norm(kw); if (!k) return;
+  const hits = state.right[sec].filter(i => !i.group && i.word.trim() && norm(i.word).includes(k));
+  if (!hits.length) return toast(`未分組的詞裡沒有包含「${kw.trim()}」的`, true);
+  const g = state.groups[sec].find(x => norm(x.name) === k) || addGroup(sec, kw.trim());
+  hits.forEach(i => { i.group = g.id; });
+  renderRight(sec); toast(`已把 ${hits.length} 個詞收進「${g.name}」`);
+}
+
+function dragSource(el, payload) {
+  el.addEventListener('dragstart', e => { dragging = payload; e.dataTransfer.setData('text/plain', 'x'); e.dataTransfer.effectAllowed = 'move'; });
+  el.addEventListener('dragend', () => { dragging = null; document.querySelectorAll('.over').forEach(x => x.classList.remove('over')); });
+}
+function dropTarget(el, sec, accept, onDrop) {
+  el.addEventListener('dragover', e => { if (dragging && dragging.sec === sec && accept.includes(dragging.type)) { e.preventDefault(); el.classList.add('over'); } });
+  el.addEventListener('dragleave', () => el.classList.remove('over'));
+  el.addEventListener('drop', e => { e.preventDefault(); e.stopPropagation(); el.classList.remove('over'); if (dragging && dragging.sec === sec && accept.includes(dragging.type)) onDrop(dragging); });
+}
+
+function rightRow(sec, item) {
+  const arr = state.right[sec];
+  const handle = h('span', { class: 'handle', title: '拖曳排序（可拖到其他組）', draggable: true, textContent: '⋮⋮' });
+  dragSource(handle, { type: 'item', sec, item });
+  const w = h('input', { class: 'in', value: item.word, placeholder: sec === 'prompt' ? '輸入英文提示詞' : '輸入反向提示詞' });
+  const tr = h('input', { class: 'trans-in', placeholder: '補翻譯', onchange: e => { setCustom(item.word, e.target.value); refreshTranslations(); } });
+  tr._word = () => item.word; showTr(tr);
+  const wt = h('input', { class: 'in', value: item.weight, inputMode: 'decimal', placeholder: '權重' });
+  const kids = [handle, w, tr, wt,
+    h('button', { class: 'small', title: '上移', onclick: () => moveItem(sec, item, -1) }, '▲'),
+    h('button', { class: 'small', title: '下移', onclick: () => moveItem(sec, item, 1) }, '▼')];
+  if (state.groups[sec].length) {
+    const sel = h('select', { title: '移到其他組' },
+      h('option', { value: '', textContent: '未分組' }), state.groups[sec].map(g => h('option', { value: g.id, textContent: g.name })));
+    sel.value = item.group; sel.onchange = () => setItemGroup(sec, item, sel.value);
+    kids.push(sel);
+  }
+  kids.push(h('button', { class: 'small', title: '刪除這列', onclick: () => { arr.splice(arr.indexOf(item), 1); renderRight(sec); } }, '×'));
+  const row = h('div', { class: 'row r' }, kids);
+  dropTarget(row, sec, ['item'], d => dropBefore(sec, d.item, item));
+
+  w.addEventListener('input', () => {
+    item.word = w.value; showTr(tr);
+    if (!item.group && item.word.trim()) {        // 在最後一個空白列輸入 → 自動多一列空白
+      const ug = arr.filter(i => !i.group);
+      if (ug[ug.length - 1] === item) { const b = blankItem(); arr.push(b); $('#ug-' + sec).append(rightRow(sec, b)); }
+    }
+    updatePreview();
+  });
+  w.addEventListener('change', () => {           // 貼上整段、或輸入 (x:1.2) 語法時自動整理
+    const terms = parseTerms(w.value);
+    if (terms.length <= 1 && (!terms.length || (terms[0].word === w.value.trim() && !terms[0].weight))) return;
+    const i = arr.indexOf(item);
+    if (i < 0) return;                           // 這列已被重新整理掉（避免重複觸發）
+    if (terms.length === 1) { item.word = terms[0].word; if (terms[0].weight) item.weight = terms[0].weight; }
+    else arr.splice(i, 1, ...terms.map(t => ({ word: t.word, weight: t.weight, group: item.group })));
+    renderRight(sec); updatePreview();
+  });
+  if (item.newWeight) { wt.classList.add('neww'); wt.title = '新權重：這個詞以前用過不同的權重，請確認組別'; }
+  w.addEventListener('change', () => learn()); wt.addEventListener('change', () => learn());
+  wt.addEventListener('input', () => { item.newWeight = false; wt.classList.remove('neww'); item.weight = wt.value; wt.classList.toggle('bad', wt.value.trim() !== '' && !Number.isFinite(Number(wt.value))); updatePreview(); });
+  w.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); const n = row.nextElementSibling; if (n) n.querySelector('input').focus(); } });
+  return row;
+}
+
+function groupBox(sec, g) {
+  const arr = state.right[sec], items = arr.filter(i => i.group === g.id);
+  const handle = h('span', { class: 'handle', title: '拖曳整組排序', draggable: true, textContent: '⋮⋮' });
+  dragSource(handle, { type: 'group', sec, g });
+  const head = h('div', { class: 'ghead' }, handle,
+    h('button', { class: 'small', title: '展開／收合', onclick: () => { g.collapsed = !g.collapsed; renderRight(sec); } }, g.collapsed ? '▸' : '▾'),
+    h('input', { class: 'gname', value: g.name, title: '組名（不會輸出到 txt）', onchange: e => { g.name = e.target.value.trim() || g.name; renderRight(sec); } }),
+    h('span', { class: 'n' }, `${items.filter(i => i.word.trim()).length} 筆`),
+    h('button', { class: 'small', title: '在此組新增一列', onclick: () => { arr.push(blankItem(g.id)); g.collapsed = false; renderRight(sec); } }, '＋'),
+    h('select', { title: '大類（差分時整類替換）', onchange: e => { g.category = e.target.value; renderRight(sec); } },
+      CATS.map(c => h('option', { value: c, textContent: c, selected: (g.category || 'commons') === c }))),
+    h('button', { class: 'small', title: '分好大類的組會自動進素材庫；改過內容或權重、想另外留一份時按這裡另存新版', onclick: () => saveGroupAsMaterial(sec, g) }, '另存新版'),
+    h('button', { class: 'small', title: '整組上移', onclick: () => moveGroup(sec, g, -1) }, '▲'),
+    h('button', { class: 'small', title: '整組下移', onclick: () => moveGroup(sec, g, 1) }, '▼'),
+    h('button', { class: 'small', title: '拆組：詞移回未分組，不會刪除', onclick: () => dissolveGroup(sec, g) }, '拆組'));
+  dropTarget(head, sec, ['item', 'group'], d => d.type === 'item' ? setItemGroup(sec, d.item, g.id) : dropGroupBefore(sec, d.g, g));
+  const body = h('div');
+  if (!g.collapsed) items.forEach(i => body.append(rightRow(sec, i)));
+  return h('div', { class: 'grp' }, head, body);
+}
+
+function renderRight(sec) {
+  const arr = state.right[sec], groups = state.groups[sec];
+  cleanBlanks(sec); arr.push(blankItem());
+  const list = $('#list-' + sec); list.replaceChildren();
+  list.classList.toggle('has-groups', groups.length > 0);
+  list.append(h('div', { class: 'cols r' }, h('span'), h('span', {}, 'D　詞'), h('span', {}, 'E　翻譯'), h('span', {}, 'F　權重'), h('span'), h('span'),
+    groups.length ? h('span', {}, '組別') : '', h('span')));
+  if (groups.length) {
+    const uh = h('div', { class: 'ugh' }, '未分組（拖到這裡可移出群組）');
+    dropTarget(uh, sec, ['item'], d => setItemGroup(sec, d.item, ''));
+    list.append(uh);
+  }
+  const ug = h('div', { id: 'ug-' + sec });
+  arr.filter(i => !i.group).forEach(i => ug.append(rightRow(sec, i)));
+  list.append(ug);
+  groups.forEach(g => list.append(groupBox(sec, g)));
+  $('#cnt-' + sec).textContent = `${arr.filter(t => t.word.trim()).length} 筆`;
+  learn(); updatePreview();
+}
+
+function paramControl(item) {
+  const list = OPTIONS[item.key];
+  const holder = h('span', { class: 'v' });
+  const build = () => {
+    holder.replaceChildren();
+    if (!list) { holder.append(h('input', { class: 'in', value: item.value, oninput: e => { item.value = e.target.value; updatePreview(); } })); return; }
+    const opts = ['', ...list]; if (item.value && !opts.includes(item.value)) opts.push(item.value);
+    const sel = h('select', { class: 'in' }, opts.map(o => h('option', { value: o, textContent: o === '' ? '（不填）' : o })), h('option', { value: '__custom__', textContent: '✎ 自訂…' }));
+    sel.value = item.value;
+    sel.onchange = () => {
+      if (sel.value === '__custom__') { const v = prompt(`輸入 ${item.key} 的值`, item.value); if (v !== null) item.value = v.trim(); }
+      else item.value = sel.value;
+      build(); updatePreview();
+    };
+    holder.append(sel);
+  };
+  build(); return holder;
+}
+function renderRightParams() {
+  const box = $('#list-params'); box.replaceChildren();
+  state.right.params.forEach(p => box.append(h('div', { class: 'prow' },
+    h('span', { class: 'k' }, p.key + ':'), paramControl(p),
+    h('button', { class: 'small', title: '移除此參數', onclick: () => { state.right.params.splice(state.right.params.indexOf(p), 1); renderRightParams(); } }, '×'))));
+  $('#cnt-params').textContent = `${state.right.params.filter(p => String(p.value).trim()).length} 項`;
+  updatePreview();
+}
+
+function buildRight() {
+  const body = $('#rightBody'); body.replaceChildren();
+  for (const [sec, title] of SECS) {
+    body.append(h('h3', {}, title, h('span', { class: 'n', id: 'cnt-' + sec })));
+    const kw = h('input', { class: 'in', placeholder: '關鍵字，例如 nose', style: 'width:150px', onkeydown: e => { if (e.key === 'Enter') { groupByKeyword(sec, kw.value); kw.value = ''; } } });
+    body.append(h('div', { class: 'gbar' }, kw,
+      h('button', { class: 'small', title: '把未分組、含此關鍵字的詞收進同一組', onclick: () => { groupByKeyword(sec, kw.value); kw.value = ''; } }, '依關鍵字分組'),
+      h('button', { class: 'small', onclick: () => { const n = (prompt('新組名稱') || '').trim(); if (n) { addGroup(sec, n); renderRight(sec); } } }, '＋ 新增空組')));
+    body.append(h('div', { id: 'list-' + sec }));
+  }
+  body.append(h('h3', {}, '參數', h('span', { class: 'n', id: 'cnt-params' })));
+  body.append(h('div', { id: 'list-params' }));
+  const add = h('select', { onchange: e => {
+      let k = e.target.value; e.target.value = '';
+      if (!k) return;
+      if (k === '__custom__') { k = (prompt('輸入參數名稱（例如 Hires steps）') || '').trim(); if (!k) return; }
+      if (!state.right.params.some(p => p.key === k)) state.right.params.push({ key: k, value: '' });
+      renderRightParams();
+    } },
+    h('option', { value: '', textContent: '＋ 新增參數…' }),
+    KNOWN_KEYS.map(k => h('option', { value: k, textContent: k })), h('option', { value: '__custom__', textContent: '✎ 自訂名稱…' }));
+  body.append(h('div', { class: 'bar' }, add));
+  body.append(h('div', { class: 'bar' },
+    h('input', { id: 'outName', class: 'name-in', placeholder: '檔名（預設 prompt）', value: savedName, oninput: autoSave }),
+    h('button', { class: 'primary', onclick: exportBatch, title: '下載批次產圖用的 txt，以及保存分組的 json' }, '匯出批次 txt＋json'),
+    h('label', { class: 'btn', htmlFor: 'projIn', title: '載回之前匯出的分組 json' }, '匯入分組 json')));
+  body.append(h('div', { class: 'bar' },
+    h('button', { onclick: downloadNew, title: '把 D:F 的內容下載成三行格式的 txt' }, '匯出三行格式'),
+    h('button', { onclick: appendToExisting, title: '選一個既有 txt：保留原內容，空一行後接在最底部' }, '附加到既有 txt…'),
+    h('button', { onclick: clearRight }, '清空編輯區')));
+  body.append(h('details', { open: true }, h('summary', {}, '批次格式預覽（貼到 Neo 的 textbox）'), h('pre', { id: 'batchPreview' }), h('div', { id: 'batchNote', class: 'hint' })));
+  body.append(h('details', {}, h('summary', {}, '三行格式預覽'), h('pre', { id: 'preview' })));
+  SECS.forEach(([s]) => renderRight(s)); renderRightParams(); updatePreview();
+}
+
+function currentBlockText(eol) {
+  return buildBlock({ prompt: orderedItems('prompt'), negative: orderedItems('negative'), params: state.right.params }, eol || state.eol);
+}
+function updatePreview() {
+  const p = $('#preview'); if (!p) return;       // 畫面還沒建好時不存檔
+  p.textContent = currentBlockText('\n') || '（編輯區目前沒有內容）';
+  const { line, skipped } = buildBatchLine();
+  $('#batchPreview').textContent = line || '（編輯區目前沒有內容）';
+  $('#batchNote').textContent = line && skipped.length ? `以下參數不會寫入批次行，請在 Neo 介面設定：${skipped.join('、')}` : '';
+  autoSave();
+}
+function clearRight() {
+  if (!confirm('確定清空編輯區？')) return;
+  state.right = emptyRight();
+  state.groups = { prompt: [], negative: [] };
+  SECS.forEach(([s]) => renderRight(s)); renderRightParams();
+}
+
+/* ===================== 批次格式／專案檔／自動暫存 ===================== */
+const SAVE_KEY = 'a1111tool.autosave';
+const emptyRight = () => ({ prompt: [], negative: [], params: DEFAULT_KEYS.map(k => ({ key: k, value: '' })) });
+
+// 給 Neo「Prompts from File or Textbox」用：一行一個工作。\( \[ 原樣保留，其他反斜線與引號跳脫
+const quote = s => '"' + s.replace(/\\(?![()\[\]])/g, '\\\\').replace(/"/g, '\\"') + '"';
+function buildBatchLine(prompt = orderedItems('prompt'), negative = orderedItems('negative'), overrides = {}) {
+  const join = arr => arr.map(termText).filter(Boolean).join(', ').replace(/[\r\n]+/g, ' ');
+  const p = join(prompt), n = join(negative);
+  if (!p && !n) return { line: '', skipped: [] };
+  const out = [], skipped = [];
+  if (p) out.push('--prompt ' + quote(p));
+  if (n) out.push('--negative_prompt ' + quote(n));
+  const params = state.right.params.map(p => (p.key in overrides ? { key: p.key, value: overrides[p.key] } : p));
+  for (const k of Object.keys(overrides)) if (!params.some(p => p.key === k)) params.push({ key: k, value: overrides[k] });
+  for (const { key, value } of params) {
+    const v = String(value).trim(); if (!v) continue;
+    const size = v.match(/^(\d+)\s*x\s*(\d+)$/i);
+    if (key === 'Steps' && /^\d+$/.test(v)) out.push('--steps ' + v);
+    else if (key === 'CFG scale' && /^\d+(\.\d+)?$/.test(v)) out.push('--cfg_scale ' + v);
+    else if (key === 'Seed' && /^-?\d+$/.test(v)) out.push('--seed ' + v);
+    else if (key === 'Sampler') out.push('--sampler_name ' + quote(v));
+    else if (key === 'Size' && size) out.push(`--width ${size[1]} --height ${size[2]}`);
+    else skipped.push(key);
+  }
+  return { line: out.join(' '), skipped };
+}
+
+function snapshot() {
+  return { version: 2, fileName: $('#outName') ? $('#outName').value : '', base: { groups: state.groups, ...state.right } };
+}
+function autoSave() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(snapshot())); } catch (e) {} }
+let savedName = '';
+// 檢查並套用專案檔／暫存內容；格式不對會丟出錯誤，不動目前的資料
+function applySnapshot(o) {
+  const b = o && o.base;
+  if (!b || ![b.prompt, b.negative, b.params].every(Array.isArray)) throw new Error('不是分組專案檔');
+  const str = v => String(v ?? '');
+  const groups = {}, right = {};
+  for (const [sec] of SECS) {
+    groups[sec] = ((b.groups || {})[sec] || []).map(g => ({ id: str(g.id), name: str(g.name), category: CATS.includes(normCat(g.category)) ? normCat(g.category) : 'commons', collapsed: !!g.collapsed }));
+    const ids = new Set(groups[sec].map(g => g.id));
+    right[sec] = b[sec].map(i => ({ word: str(i.word), weight: str(i.weight), group: ids.has(i.group) ? i.group : '' }));
+  }
+  right.params = b.params.map(p => ({ key: str(p.key), value: str(p.value) }));
+  state.right = right; state.groups = groups;
+  gidSeq = Math.max(0, ...SECS.flatMap(([s]) => groups[s].map(g => parseInt(g.id.slice(1), 10) || 0)));
+  savedName = str(o.fileName);
+}
+function restoreAutoSave() {
+  try { const t = localStorage.getItem(SAVE_KEY); if (t) applySnapshot(JSON.parse(t)); } catch (e) {}
+}
+
+function outName() {
+  return ($('#outName').value.trim().replace(/[\\/:*?"<>|]/g, '_').replace(/\.(txt|json)$/i, '')) || 'prompt';
+}
+function exportBatch() {
+  const { line, skipped } = buildBatchLine(); if (!line) return toast('編輯區沒有內容可匯出', true);
+  const data = snapshot(); data.translations = {};
+  SECS.forEach(([s]) => state.right[s].forEach(i => { const zh = translate(i.word); if (zh) data.translations[norm(i.word)] = zh; }));
+  const name = outName(); learn();
+  data.library = lib.materials; data.exclusions = lib.exclusions;
+  download(name + '.txt', line + '\r\n');
+  setTimeout(() => download(name + '.json', JSON.stringify(data, null, 1)), 300);
+  toast(`已下載 ${name}.txt 和 ${name}.json` + (skipped.length ? `（未寫入批次行：${skipped.join('、')}）` : ''));
+}
+async function importProject(e) {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    const o = JSON.parse(await f.text());
+    const has = SECS.some(([s]) => state.right[s].some(i => i.word.trim()));
+    if (has && !confirm('匯入會取代目前編輯區的內容，確定嗎？')) return;
+    applySnapshot(o); mergeLibrary(o); $('#dExcl').value = lib.exclusions;
+    for (const [k, v] of Object.entries(o.translations || {})) if (typeof v === 'string' && !translate(k)) custom[norm(k)] = v;
+    saveCustom();
+    $('#outName').value = savedName || f.name.replace(/\.json$/i, '');
+    SECS.forEach(([s]) => renderRight(s)); renderRightParams(); refreshTranslations();
+    toast(`已載入 ${f.name}`);
+  } catch (err) { toast('匯入失敗：不是有效的分組專案檔', true); }
+}
+
+/* ---- 匯出 ---- */
+function download(name, text) {
+  const a = h('a', { href: URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' })), download: name });
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+function downloadNew() {
+  const txt = currentBlockText(); if (!txt) return toast('編輯區沒有內容可匯出', true);
+  const name = outName() + '.txt';
+  download(name, txt); toast('已下載 ' + name);
+}
+async function appendToExisting() {
+  const txt = currentBlockText(); if (!txt) return toast('編輯區沒有內容可匯出', true);
+  if (window.showOpenFilePicker) {            // Chrome / Edge：直接寫回原檔
+    try {
+      const [fh] = await showOpenFilePicker({ multiple: false, types: [{ description: '文字檔', accept: { 'text/plain': ['.txt'] } }] });
+      const file = await fh.getFile(); const existing = await file.text();
+      const merged = mergeAppend(existing, txt, state.eol);
+      const w = await fh.createWritable(); await w.write(merged); await w.close();
+      toast(existing.trim() ? `已附加到 ${file.name} 的最底部` : `已寫入 ${file.name}`);
+    } catch (e) { if (e.name !== 'AbortError') toast('寫入失敗：' + e.message, true); }
+  } else {                                     // Firefox / Safari：不能直接改原檔，改成下載合併後的新檔
+    $('#appendIn').click();
+  }
+}
+$('#appendIn').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  const merged = mergeAppend(await f.text(), currentBlockText(), state.eol);
+  download(f.name, merged); toast('此瀏覽器無法直接改原檔：已下載合併後的檔案，請用它取代原檔');
+});
+
+/* ---- 載入 ---- */
+function loadText(text, name) {
+  const r = parseTxt(text);
+  if (!r.blocks.length) return toast('檔案裡沒有可解析的內容', true);
+  state.blocks = r.blocks; state.idx = 0; state.fileName = name || '';
+  if (r.eol) state.eol = r.eol;
+  $('#fileName').textContent = name ? `${name}${r.blocks.length > 1 ? `（共 ${r.blocks.length} 筆）` : ''}` : '';
+  const sel = $('#blockSel'); sel.replaceChildren();
+  r.blocks.forEach((_, i) => sel.append(h('option', { value: i, textContent: `第 ${i + 1} 筆 / 共 ${r.blocks.length} 筆` })));
+  renderLeft();
+}
+$('#blockSel').addEventListener('change', e => { state.idx = +e.target.value; renderLeft(); });
+$('#fileIn').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if (f) loadText(await f.text(), f.name); });
+const lp = $('#leftPanel');
+lp.addEventListener('dragover', e => { e.preventDefault(); lp.classList.add('dz'); });
+lp.addEventListener('dragleave', () => lp.classList.remove('dz'));
+lp.addEventListener('drop', async e => { e.preventDefault(); lp.classList.remove('dz'); const f = e.dataTransfer.files[0]; if (f) loadText(await f.text(), f.name); });
+
+/* ---- 自訂翻譯備份 ---- */
+$('#btnDictOut').addEventListener('click', () => {
+  if (!Object.keys(custom).length) return toast('目前沒有自訂翻譯', true);
+  download('custom_dictionary.json', JSON.stringify(custom, null, 1)); toast('已下載 custom_dictionary.json');
+});
+$('#dictIn').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    const o = JSON.parse(await f.text()); let n = 0;
+    for (const [k, v] of Object.entries(o)) if (typeof v === 'string') { custom[norm(k)] = v; delete auto[norm(k)]; n++; }
+    saveAuto(); saveCustom(); refreshTranslations(); toast(`已匯入 ${n} 筆自訂翻譯`);
+  } catch (err) { toast('匯入失敗：不是有效的 JSON', true); }
+});
+
+$('#btnAuto').addEventListener('click', autoTranslate);
+
+/* ---- 初始化 ---- */
+if (!Object.keys(DICT).length) toast('找不到 dictionary.js，翻譯功能無法使用', true);
+$('#projIn').addEventListener('change', importProject);
+restoreAutoSave(); updateCustomCount(); renderLeft(); buildRight(); initDiff();
+</script>
+</body>
+</html>

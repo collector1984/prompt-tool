@@ -1,5 +1,5 @@
 /* 素材庫、自動分類、第 2 頁「差分」。共用 index.html 的函式，由它最後呼叫 initDiff() */
-const CATS = ['commons', 'expression', 'clothing', 'pose'];
+const CATS = ['commons', 'expression', 'clothing', 'pose', 'framing'];
 const VCATS = CATS.slice(1);
 const LEGACY = { '共用': 'commons', '表情': 'expression', '服裝': 'clothing', '姿勢': 'pose' };   // 舊版中文大類自動轉換
 const normCat = c => LEGACY[c] || c;
@@ -7,13 +7,14 @@ const catOf = g => { const c = normCat((g && g.category) || 'commons'); return C
 const LIB_KEY = 'a1111tool.library';
 const slim = arr => (arr || []).filter(t => t && String(t.word || '').trim()).map(t => ({ word: String(t.word).trim(), weight: String(t.weight || '') }));
 const content = m => JSON.stringify(m.words);
+const normSize = v => { const m = String(v || '').trim().match(/^(\d+)\s*[x×*]\s*(\d+)$/i); return m ? `${m[1]}x${m[2]}` : ''; };
 
 // 素材：{name, category, side: 'prompt'|'negative', words:[{word,weight}]}；一個組＝一個素材，正反向分開存放
 function toNew(m) {                              // 舊版素材（同時有 prompt／negative）拆成兩個
   if (!m) return [];
   const category = normCat(m.category); if (!VCATS.includes(category)) return [];
   const name = String(m.name || '').trim(); if (!name) return [];
-  if (Array.isArray(m.words)) return ['prompt', 'negative'].includes(m.side) ? [{ name, category, side: m.side, words: slim(m.words) }] : [];
+  if (Array.isArray(m.words)) return ['prompt', 'negative'].includes(m.side) ? [{ name, category, side: m.side, words: slim(m.words), ...(normSize(m.size) ? { size: normSize(m.size) } : {}) }] : [];
   const out = [];
   if (slim(m.prompt).length) out.push({ name, category, side: 'prompt', words: slim(m.prompt) });
   if (slim(m.negative).length) out.push({ name, category, side: 'negative', words: slim(m.negative) });
@@ -84,7 +85,7 @@ function addMaterial(m) {                        // 不覆蓋：同名不同內�
 }
 function saveGroupAsMaterial(sec, g) {           // 另存新版：權重或內容改過、想保留舊版時用
   const category = catOf(g);
-  if (category === 'commons') return toast('請先把這組的大類改成 expression／clothing／pose', true);
+  if (category === 'commons') return toast('請先把這組的大類改成 expression／clothing／pose／framing', true);
   const words = slim(state.right[sec].filter(i => i.group === g.id));
   if (!words.length) return toast('這組沒有詞', true);
   const saved = addMaterial({ name: g.name, category, side: sec, words });
@@ -128,10 +129,13 @@ function groupHead(sec, g, ...kids) {
 function manualForm(sec, cat) {
   const name = h('input', { placeholder: '素材名稱' }), txt = h('input', { placeholder: '提示詞，逗號分隔', class: 'wide' });
   const keep = h('input', { type: 'checkbox' });
-  return h('div', { class: 'manual' }, name, txt, h('label', {}, keep, ' 存進素材庫'),
+  const sz = h('input', { placeholder: '尺寸，例如 720x1280', class: 'size' });
+  return h('div', { class: 'manual' }, name, txt, cat === 'framing' && sec === 'prompt' ? sz : '', h('label', {}, keep, ' 存進素材庫'),
     h('button', { class: 'small', onclick: () => {
       let m = { name: name.value.trim(), category: cat, side: sec, words: slim(parseTerms(txt.value)) };
       if (!m.name || !m.words.length) return toast('請填素材名稱和至少一個詞', true);
+      if (sz.value.trim() && !normSize(sz.value)) return toast('尺寸格式請寫成 720x1280', true);
+      if (normSize(sz.value)) m.size = normSize(sz.value);
       if (keep.checked) m = addMaterial(m); else diff.temp.push(m);
       diff.selected.add(m); renderDiff();
     } }, '＋ 加入'));
@@ -147,6 +151,8 @@ function slotBox(sec, cat, g) {                  // 一個大類在內容中的�
   const chips = matsFor(sec, cat).map(m => h('span', { class: 'chip', title: words(m.words) },
     h('label', {}, h('input', { type: 'checkbox', checked: diff.selected.has(m), onchange: e => { e.target.checked ? diff.selected.add(m) : diff.selected.delete(m); renderCombos(); } }),
       ' ' + m.name + (diff.temp.includes(m) ? '（暫時）' : '')),
+    cat === 'framing' && sec === 'prompt' ? h('input', { class: 'size', placeholder: '尺寸', title: '選到這個鏡頭時，這行用這個尺寸；空白＝沿用第 1 頁的 Size', value: m.size || '',
+      onchange: e => { const v = normSize(e.target.value); if (e.target.value.trim() && !v) toast('尺寸格式請寫成 720x1280', true); if (v) m.size = v; else delete m.size; e.target.value = m.size || ''; saveLib(); renderCombos(); } }) : '',
     h('button', { class: 'small', title: '從素材庫刪除', onclick: () => {
       if (!confirm(`刪除素材「${cat}／${m.name}」？`)) return;
       lib.deleted.push(`${m.side}|${m.category}|${m.name}|${content(m)}`);
@@ -204,7 +210,8 @@ function buildCombo(choice) {                    // choice：{'prompt|expression
     const has = w => [...sides.prompt.keys()].some(k => k.split(',').some(x => x.trim() === w));
     if (a && b && has(a) && has(b)) warns.push(`互斥：${a} ／ ${b}`);
   }
-  return { prompt: [...sides.prompt.values()], negative: [...sides.negative.values()], removed, warns };
+  const fm = choice['prompt|framing'];
+  return { prompt: [...sides.prompt.values()], negative: [...sides.negative.values()], removed, warns, size: (fm && fm.size) || '' };
 }
 
 function combos() {
@@ -237,7 +244,7 @@ function renderCombos() {
     box.append(h('details', { class: 'combo' },
       h('summary', {}, cb, ' ' + key, r.warns.length ? h('span', { class: 'warn' }, '　⚠ ' + r.warns.join('；')) : '',
         r.removed.length ? h('span', { class: 'note' }, '　已移除：' + r.removed.join('、')) : ''),
-      h('pre', {}, `正向：${words(r.prompt)}\n反向：${words(r.negative)}`)));
+      h('pre', {}, `正向：${words(r.prompt)}\n反向：${words(r.negative)}` + (r.size ? `\n尺寸：${r.size}` : ''))));
   }
 }
 
@@ -245,7 +252,7 @@ function renderDiff() { SECS.forEach(([s]) => renderSide(s)); renderCombos(); }
 
 function exportDiff() {
   const picked = combos().list.filter(c => !diff.skip.has(comboKey(c)));
-  const lines = picked.map(c => { const r = buildCombo(c.choice); return buildBatchLine(r.prompt, r.negative).line; }).filter(Boolean);
+  const lines = picked.map(c => { const r = buildCombo(c.choice); return buildBatchLine(r.prompt, r.negative, r.size ? { Size: r.size } : {}).line; }).filter(Boolean);
   if (!lines.length) return toast('沒有可匯出的組合', true);
   if (lines.length > 100 && !confirm(`將匯出 ${lines.length} 行，確定嗎？`)) return;
   learn();
