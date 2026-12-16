@@ -1,21 +1,60 @@
 /* 素材庫、自動分類、第 2 頁「差分」。共用 index.html 的函式，由它最後呼叫 initDiff() */
-const CATS = ['共用', '表情', '服裝', '姿勢'];
+const CATS = ['commons', 'expression', 'clothing', 'pose'];
 const VCATS = CATS.slice(1);
+const LEGACY = { '共用': 'commons', '表情': 'expression', '服裝': 'clothing', '姿勢': 'pose' };   // 舊版中文大類自動轉換
+const normCat = c => LEGACY[c] || c;
+const catOf = g => { const c = normCat((g && g.category) || 'commons'); return CATS.includes(c) ? c : 'commons'; };
 const LIB_KEY = 'a1111tool.library';
-let lib = { materials: [], memory: {}, exclusions: '' };
+const slim = arr => (arr || []).filter(t => t && String(t.word || '').trim()).map(t => ({ word: String(t.word).trim(), weight: String(t.weight || '') }));
+const content = m => JSON.stringify(m.words);
+
+// 素材：{name, category, side: 'prompt'|'negative', words:[{word,weight}]}；一個組＝一個素材，正反向分開存放
+function toNew(m) {                              // 舊版素材（同時有 prompt／negative）拆成兩個
+  if (!m) return [];
+  const category = normCat(m.category); if (!VCATS.includes(category)) return [];
+  const name = String(m.name || '').trim(); if (!name) return [];
+  if (Array.isArray(m.words)) return ['prompt', 'negative'].includes(m.side) ? [{ name, category, side: m.side, words: slim(m.words) }] : [];
+  const out = [];
+  if (slim(m.prompt).length) out.push({ name, category, side: 'prompt', words: slim(m.prompt) });
+  if (slim(m.negative).length) out.push({ name, category, side: 'negative', words: slim(m.negative) });
+  return out;
+}
+let lib = { materials: [], memory: {}, exclusions: '', deleted: [] };
 try { lib = Object.assign(lib, JSON.parse(localStorage.getItem(LIB_KEY) || '{}')); } catch (e) {}
+function migrateLib() {
+  lib.materials = (lib.materials || []).flatMap(toNew);
+  Object.values(lib.memory || {}).forEach(v => { v.category = normCat(v.category); });
+  if (!Array.isArray(lib.deleted)) lib.deleted = [];
+}
+migrateLib();
 const saveLib = () => { try { localStorage.setItem(LIB_KEY, JSON.stringify(lib)); } catch (e) { toast('瀏覽器無法儲存素材庫，請匯出備份', true); } };
 
 /* ---- 自動分類 ---- */
 const memKey = (sec, t) => `${sec}|${norm(t.word)}|${cleanW(t.weight) ? Number(t.weight) : ''}`;
-function learn() {                               // 記住目前已分組的詞
+function learn() {                               // 記住目前已分組的詞，並把分好大類的組同步到素材庫
   for (const [sec] of SECS) for (const i of state.right[sec]) {
     const g = i.group && state.groups[sec].find(x => x.id === i.group);
     if (!g || !i.word.trim()) continue;
-    const k = memKey(sec, i), v = { group: g.name, category: g.category || '共用' };
+    const k = memKey(sec, i), v = { group: g.name, category: catOf(g) };
     delete lib.memory[k]; lib.memory[k] = v;     // 放到最後＝最新
   }
-  saveLib();
+  syncLibrary(); saveLib();
+}
+function syncLibrary() {                         // 只新增：同名、同內容都已存在就不動（改權重要用「另存新版」）
+  for (const [sec] of SECS) for (const g of state.groups[sec]) {
+    const category = catOf(g); if (category === 'commons' || !g.name.trim()) continue;
+    const words = slim(state.right[sec].filter(i => i.group === g.id)); if (!words.length) continue;
+    const m = { name: g.name.trim(), category, side: sec, words };
+    if (lib.deleted.includes(`${sec}|${category}|${m.name}|${content(m)}`)) continue;
+    const mine = lib.materials.filter(x => x.side === sec && x.category === category);
+    if (mine.some(x => x.name === m.name)) continue;
+    const same = mine.find(x => content(x) === content(m));
+    if (same) {                                  // 內容相同：視為改名，跟著更新（舊名稱沒有被其他組使用時）
+      if (!state.groups[sec].some(x => x !== g && x.name === same.name && catOf(x) === category)) same.name = m.name;
+      continue;
+    }
+    lib.materials.push(m);
+  }
 }
 const forget = (sec, t) => { delete lib.memory[memKey(sec, t)]; saveLib(); };
 function classify(sec, t) {                      // 詞＋權重相同 → 原組；只有詞相同 → 原組並標記新權重
@@ -26,117 +65,127 @@ function classify(sec, t) {                      // 詞＋權重相同 → 原�
     if (k) { hit = lib.memory[k]; newWeight = true; }
   }
   if (!hit) {                                    // 沒分過類：看素材庫裡有沒有這個詞
-    const m = lib.materials.find(x => x[sec].some(w => norm(w.word) === norm(t.word)));
-    if (m) { hit = { group: m.name, category: m.category }; newWeight = !m[sec].some(w => memKey(sec, w) === memKey(sec, t)); }
+    const m = lib.materials.find(x => x.side === sec && x.words.some(w => norm(w.word) === norm(t.word)));
+    if (m) { hit = { group: m.name, category: m.category }; newWeight = !m.words.some(w => memKey(sec, w) === memKey(sec, t)); }
   }
   if (!hit) return { group: '', newWeight: false };
-  const g = state.groups[sec].find(x => x.name === hit.group && (x.category || '共用') === hit.category)
-    || addGroup(sec, hit.group, hit.category);
+  const cat = normCat(hit.category);
+  const g = state.groups[sec].find(x => x.name === hit.group && catOf(x) === cat) || addGroup(sec, hit.group, cat);
   return { group: g.id, newWeight };
 }
 
 /* ---- 素材庫 ---- */
-const slim = arr => arr.filter(t => t.word.trim()).map(t => ({ word: t.word.trim(), weight: String(t.weight || '') }));
-const content = m => JSON.stringify([m.prompt, m.negative]);
 function addMaterial(m) {                        // 不覆蓋：同名不同內容另存 名稱-2、-3…
-  const same = lib.materials.find(x => x.category === m.category && content(x) === content(m) && x.name.replace(/-\d+$/, '') === m.name.replace(/-\d+$/, ''));
+  const same = lib.materials.find(x => x.side === m.side && x.category === m.category && content(x) === content(m));
   if (same) return same;
   const base = m.name.replace(/-\d+$/, ''); let name = m.name, n = 1;
-  while (lib.materials.some(x => x.category === m.category && x.name === name)) name = `${base}-${++n}`;
+  while (lib.materials.some(x => x.side === m.side && x.category === m.category && x.name === name)) name = `${base}-${++n}`;
   const saved = { ...m, name }; lib.materials.push(saved); saveLib(); return saved;
 }
-function saveGroupAsMaterial(sec, g) {
-  const category = g.category || '共用';
-  if (category === '共用') return toast('請先把這組的大類改成 表情／服裝／姿勢', true);
-  const words = s => slim(state.right[s].filter(i => state.groups[s].some(x => x.id === i.group && x.name === g.name && x.category === category)));
-  const m = { name: g.name, category, prompt: words('prompt'), negative: words('negative') };
-  if (!m.prompt.length && !m.negative.length) return toast('這組沒有詞', true);
-  const saved = addMaterial(m);
-  if (saved.name !== m.name) for (const [s] of SECS) {
-    state.groups[s].filter(x => x.name === m.name && x.category === category).forEach(x => { x.name = saved.name; });
-    renderRight(s);
-  }
+function saveGroupAsMaterial(sec, g) {           // 另存新版：權重或內容改過、想保留舊版時用
+  const category = catOf(g);
+  if (category === 'commons') return toast('請先把這組的大類改成 expression／clothing／pose', true);
+  const words = slim(state.right[sec].filter(i => i.group === g.id));
+  if (!words.length) return toast('這組沒有詞', true);
+  const saved = addMaterial({ name: g.name, category, side: sec, words });
+  if (saved.name !== g.name) { g.name = saved.name; renderRight(sec); }
   learn();
-  toast(`已存成素材：${category}／${saved.name}（正向 ${m.prompt.length}、反向 ${m.negative.length}）`);
+  toast(`素材庫：${category}／${saved.name}（${sec === 'prompt' ? '正向' : '反向'} ${words.length} 個詞）`);
 }
 function mergeLibrary(o) {
   let n = 0;
-  for (const m of o.library || o.materials || []) {
-    if (!m || !VCATS.includes(m.category) || !Array.isArray(m.prompt)) continue;
-    const before = lib.materials.length;
-    addMaterial({ name: String(m.name), category: m.category, prompt: slim(m.prompt), negative: slim(m.negative || []) });
-    n += lib.materials.length - before;
-  }
+  for (const m of o.library || o.materials || []) for (const x of toNew(m)) { const b = lib.materials.length; addMaterial(x); n += lib.materials.length - b; }
   lib.memory = Object.assign({}, o.memory || {}, lib.memory);
   const lines = new Set([...lib.exclusions.split('\n'), ...String(o.exclusions || '').split('\n')].map(x => x.trim()).filter(Boolean));
-  lib.exclusions = [...lines].join('\n'); saveLib(); return n;
+  lib.exclusions = [...lines].join('\n'); migrateLib(); saveLib(); return n;
 }
 
-/* ---- 讀回批次格式（模擬 Python shlex） ---- */
-function shSplit(s) {
-  const out = []; let cur = null, q = '';
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i];
-    if (q) {
-      if (c === q) q = '';
-      else if (c === '\\' && q === '"' && (s[i + 1] === '"' || s[i + 1] === '\\')) cur += s[++i];
-      else cur += c;
-    } else if (/\s/.test(c)) { if (cur !== null) { out.push(cur); cur = null; } }
-    else if (c === '"' || c === "'") { q = c; cur = cur ?? ''; }
-    else if (c === '\\') cur = (cur ?? '') + (s[++i] ?? '');
-    else cur = (cur ?? '') + c;
-  }
-  if (cur !== null) out.push(cur);
-  return out;
-}
-function parseBatchLine(line) {
-  const a = shSplit(line), v = {};
-  for (let i = 0; i < a.length; i++) if (a[i].startsWith('--')) v[a[i].slice(2)] = a[i + 1] ?? '';
-  const map = { steps: 'Steps', cfg_scale: 'CFG scale', seed: 'Seed', sampler_name: 'Sampler' };
-  const params = Object.entries(map).filter(([k]) => v[k] !== undefined).map(([k, key]) => ({ key, value: v[k] }));
-  if (v.width && v.height) params.push({ key: 'Size', value: `${v.width}x${v.height}` });
-  return { prompt: parseTerms(v.prompt || ''), negative: parseTerms(v.negative_prompt || ''), params };
-}
-
-/* ---- 第 2 頁 ---- */
+/* ---- 第 2 頁：和第 1 頁共用同一份內容 ---- */
 const diff = { selected: new Set(), temp: [], original: {}, skip: new Set() };
 const allMaterials = () => [...lib.materials, ...diff.temp];
-
-async function loadBase(e) {
-  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-  try {
-    const text = await f.text();
-    const has = SECS.some(([s]) => state.right[s].some(i => i.word.trim()));
-    if (has && !confirm('匯入底圖會取代第 1 頁編輯區的內容，確定嗎？')) return;
-    if (/\.json$/i.test(f.name)) {
-      const o = JSON.parse(text); applySnapshot(o); mergeLibrary(o);
-    } else {
-      const first = text.split(/\r?\n/).find(l => l.trim()) || '';
-      const b = /(^|\s)--(prompt|negative_prompt)\s/.test(first) ? parseBatchLine(first) : parseTxt(text).blocks[0];
-      if (!b || (!b.prompt.length && !b.negative.length)) throw new Error('empty');
-      state.right = emptyRight(); state.groups = { prompt: [], negative: [] };
-      SECS.forEach(([s]) => b[s].forEach(t => pushRight(s, t)));
-      b.params.forEach(p => setParam(p.key, p.value));
-    }
-    $('#outName').value = f.name.replace(/\.(txt|json)$/i, '');
-    SECS.forEach(([s]) => renderRight(s)); renderRightParams(); renderDiff();
-    toast(`已載入底圖 ${f.name}`);
-  } catch (err) { toast('匯入失敗：讀不懂這個檔案', true); }
+const matsFor = (sec, cat) => allMaterials().filter(m => m.side === sec && m.category === cat);
+const words = arr => arr.map(termText).join(', ');
+const itemsOf = (sec, g) => state.right[sec].filter(i => i.group === g.id && i.word.trim());
+const refresh = sec => { renderRight(sec); renderDiff(); };
+function moveGroupTo(sec, dg, target) {
+  if (dg === target) return;
+  const gs = state.groups[sec]; gs.splice(gs.indexOf(dg), 1); gs.splice(gs.indexOf(target), 0, dg); refresh(sec);
+}
+function moveGroupBy(sec, g, dir) {
+  const gs = state.groups[sec], i = gs.indexOf(g), j = i + dir; if (j < 0 || j >= gs.length) return;
+  [gs[i], gs[j]] = [gs[j], gs[i]]; refresh(sec);
+}
+function groupHead(sec, g, ...kids) {
+  const handle = h('span', { class: 'handle', title: '拖曳排序', draggable: true, textContent: '⋮⋮' });
+  dragSource(handle, { type: 'group', sec, g });
+  const head = h('div', { class: 'ghead' }, handle, ...kids,
+    h('button', { class: 'small', title: '上移', onclick: () => moveGroupBy(sec, g, -1) }, '▲'),
+    h('button', { class: 'small', title: '下移', onclick: () => moveGroupBy(sec, g, 1) }, '▼'));
+  dropTarget(head, sec, ['group'], d => moveGroupTo(sec, d.g, g));
+  return head;
 }
 
-const baseItems = (sec, cat) => orderedItems(sec).filter(i => {
-  const g = state.groups[sec].find(x => x.id === i.group);
-  return i.word.trim() && ((g && g.category) || '共用') === cat;
-});
+function manualForm(sec, cat) {
+  const name = h('input', { placeholder: '素材名稱' }), txt = h('input', { placeholder: '提示詞，逗號分隔', class: 'wide' });
+  const keep = h('input', { type: 'checkbox' });
+  return h('div', { class: 'manual' }, name, txt, h('label', {}, keep, ' 存進素材庫'),
+    h('button', { class: 'small', onclick: () => {
+      let m = { name: name.value.trim(), category: cat, side: sec, words: slim(parseTerms(txt.value)) };
+      if (!m.name || !m.words.length) return toast('請填素材名稱和至少一個詞', true);
+      if (keep.checked) m = addMaterial(m); else diff.temp.push(m);
+      diff.selected.add(m); renderDiff();
+    } }, '＋ 加入'));
+}
 
-function buildCombo(choice) {
+function slotBox(sec, cat, g) {                  // 一個大類在內容中的「位置」：g 是該大類第一個組，沒有的話接在最後
+  const mine = state.groups[sec].filter(x => catOf(x) === cat);
+  const orig = mine.flatMap(x => itemsOf(sec, x));
+  const okey = sec + '|' + cat;
+  const title = [h('b', {}, cat), h('span', { class: 'n' }, g ? '' : '（目前內容沒有這類的組，素材會接在最後）')];
+  const head = g ? groupHead(sec, g, ...title) : h('div', { class: 'ghead' }, ...title,
+    h('button', { class: 'small', title: '新增一個空的組，用來決定位置', onclick: () => { addGroup(sec, cat, cat); refresh(sec); } }, '＋ 新增位置'));
+  const chips = matsFor(sec, cat).map(m => h('span', { class: 'chip', title: words(m.words) },
+    h('label', {}, h('input', { type: 'checkbox', checked: diff.selected.has(m), onchange: e => { e.target.checked ? diff.selected.add(m) : diff.selected.delete(m); renderCombos(); } }),
+      ' ' + m.name + (diff.temp.includes(m) ? '（暫時）' : '')),
+    h('button', { class: 'small', title: '從素材庫刪除', onclick: () => {
+      if (!confirm(`刪除素材「${cat}／${m.name}」？`)) return;
+      lib.deleted.push(`${m.side}|${m.category}|${m.name}|${content(m)}`);
+      lib.materials = lib.materials.filter(x => x !== m); diff.temp = diff.temp.filter(x => x !== m); diff.selected.delete(m); saveLib(); renderDiff();
+    } }, '×')));
+  return h('div', { class: 'slot' }, head,
+    h('div', { class: 'note' }, '目前內容：' + (words(orig) || '（無）')),
+    h('label', { class: 'n' }, h('input', { type: 'checkbox', checked: !!diff.original[okey], onchange: e => { diff.original[okey] = e.target.checked; renderCombos(); } }), ' 包含目前內容（原版）'),
+    h('div', {}, chips.length ? chips : h('span', { class: 'hint' }, '素材庫還沒有素材：在第 1 頁把組設成這個大類就會自動加入，或在下面手動輸入')),
+    manualForm(sec, cat));
+}
+
+function renderSide(sec) {
+  const box = $('#dSide-' + sec); box.replaceChildren();
+  const ung = state.right[sec].filter(i => !i.group && i.word.trim());
+  if (ung.length) box.append(h('div', { class: 'blk' }, h('b', {}, '未分組（排在最前面）：'), words(ung)));
+  const seen = {};
+  for (const g of state.groups[sec]) {
+    const cat = catOf(g);
+    if (cat === 'commons') { box.append(h('div', { class: 'blk' }, groupHead(sec, g, h('b', {}, g.name), h('span', { class: 'wide' }, words(itemsOf(sec, g)) || '（空）')))); continue; }
+    if (seen[cat]) { box.append(h('div', { class: 'blk sub' }, `└ ${g.name}（${cat}，同大類，替換時一併移除）：${words(itemsOf(sec, g))}`)); continue; }
+    seen[cat] = true; box.append(slotBox(sec, cat, g));
+  }
+  for (const cat of VCATS) if (!seen[cat] && (sec === 'prompt' || matsFor(sec, cat).length)) box.append(slotBox(sec, cat, null));
+}
+
+/* ---- 組合與衝突處理 ---- */
+function buildCombo(choice) {                    // choice：{'prompt|expression': 素材或 null, …}；沒有的鍵＝維持原樣
   const sides = {}, removed = [], warns = [];
   for (const [sec] of SECS) {
-    const list = [];
-    for (const cat of CATS) {
-      const m = choice[cat];
-      (m ? m[sec] : baseItems(sec, cat)).forEach(t => list.push({ word: t.word, weight: t.weight, variant: !!m }));
+    const list = [], push = (arr, variant) => arr.forEach(t => { if (t.word && t.word.trim()) list.push({ word: t.word, weight: t.weight || '', variant }); });
+    push(state.right[sec].filter(i => !i.group), false);
+    const placed = {};
+    for (const g of state.groups[sec]) {
+      const cat = catOf(g), m = cat === 'commons' ? null : choice[sec + '|' + cat];
+      if (!m) { push(state.right[sec].filter(i => i.group === g.id), false); continue; }
+      if (!placed[cat]) { placed[cat] = true; push(m.words, true); }   // 素材放在該大類第一個組的位置，同大類其他組整組移除
     }
+    for (const cat of VCATS) { const m = choice[sec + '|' + cat]; if (m && !placed[cat]) push(m.words, true); }
     const byWord = new Map();                    // 重複的詞只留一個，素材的權重優先
     for (const t of list) {
       const k = norm(t.word), old = byWord.get(k);
@@ -144,7 +193,7 @@ function buildCombo(choice) {
     }
     sides[sec] = byWord;
   }
-  for (const [k, p] of [...sides.prompt]) {
+  for (const [k, p] of [...sides.prompt]) {      // 同一個詞正反向都有：素材優先
     const n = sides.negative.get(k); if (!n) continue;
     if (p.variant && !n.variant) { sides.negative.delete(k); removed.push(`反向 ${n.word}`); }
     else if (n.variant && !p.variant) { sides.prompt.delete(k); removed.push(`正向 ${p.word}`); }
@@ -160,19 +209,18 @@ function buildCombo(choice) {
 
 function combos() {
   let out = [{ choice: {}, names: [] }], any = false;
-  for (const cat of VCATS) {
-    const picked = allMaterials().filter(m => m.category === cat && diff.selected.has(m));
+  for (const [sec] of SECS) for (const cat of VCATS) {
+    const picked = matsFor(sec, cat).filter(m => diff.selected.has(m));
     if (!picked.length) continue;
     any = true;
-    const options = diff.original[cat] ? [null, ...picked] : picked;
+    const options = diff.original[sec + '|' + cat] ? [null, ...picked] : picked, tag = sec === 'negative' ? '反向 ' : '';
     if (out.length * options.length > 500) return { list: [], tooMany: true };
-    out = out.flatMap(c => options.map(m => ({ choice: { ...c.choice, [cat]: m }, names: [...c.names, m ? m.name : `原版${cat}`] })));
+    out = out.flatMap(c => options.map(m => ({ choice: { ...c.choice, [sec + '|' + cat]: m }, names: [...c.names, tag + (m ? m.name : `原版 ${cat}`)] })));
   }
   return { list: any ? out : [], tooMany: false };
 }
 const comboKey = c => c.names.join(' × ');
 
-const words = arr => arr.map(termText).join(', ');
 function renderCombos() {
   const box = $('#dCombos'); box.replaceChildren();
   const { list, tooMany } = combos();
@@ -193,44 +241,14 @@ function renderCombos() {
   }
 }
 
-function manualForm(cat) {
-  const name = h('input', { placeholder: '版本名稱' }), pos = h('input', { placeholder: '正向詞，逗號分隔', class: 'wide' }), neg = h('input', { placeholder: '反向詞（可空白）', class: 'wide' });
-  const keep = h('input', { type: 'checkbox' });
-  return h('div', { class: 'manual' }, name, pos, neg, h('label', {}, keep, ' 存成素材'),
-    h('button', { class: 'small', onclick: () => {
-      let m = { name: name.value.trim(), category: cat, prompt: slim(parseTerms(pos.value)), negative: slim(parseTerms(neg.value)) };
-      if (!m.name || (!m.prompt.length && !m.negative.length)) return toast('請填版本名稱和至少一個詞', true);
-      if (keep.checked) m = addMaterial(m); else diff.temp.push(m);
-      diff.selected.add(m); renderDiff();
-    } }, '＋ 加入'));
-}
-
-function renderDiff() {
-  const box = $('#dCats'); box.replaceChildren();
-  const base = CATS.map(cat => h('div', {}, h('b', {}, cat + '：'), words(baseItems('prompt', cat)) || '（無）'));
-  $('#dBase').replaceChildren(...base);
-  for (const cat of VCATS) {
-    const items = allMaterials().filter(m => m.category === cat).map(m => h('span', { class: 'chip', title: `正向：${words(m.prompt)}\n反向：${words(m.negative)}` },
-      h('label', {}, h('input', { type: 'checkbox', checked: diff.selected.has(m), onchange: e => { e.target.checked ? diff.selected.add(m) : diff.selected.delete(m); renderCombos(); } }),
-        ' ' + m.name + (diff.temp.includes(m) ? '（暫時）' : '')),
-      h('button', { class: 'small', title: '刪除素材', onclick: () => {
-        if (!confirm(`刪除「${cat}／${m.name}」？`)) return;
-        lib.materials = lib.materials.filter(x => x !== m); diff.temp = diff.temp.filter(x => x !== m); diff.selected.delete(m); saveLib(); renderDiff();
-      } }, '×')));
-    const noBase = !baseItems('prompt', cat).length && !baseItems('negative', cat).length;
-    box.append(h('section', { class: 'cat' }, h('h3', {}, cat,
-        h('label', { class: 'n' }, h('input', { type: 'checkbox', checked: !!diff.original[cat], onchange: e => { diff.original[cat] = e.target.checked; renderCombos(); } }), ' 包含底圖原版')),
-      noBase ? h('div', { class: 'hint' }, `底圖沒有歸到「${cat}」的詞。若底圖裡其實有，請到第 1 頁改大類，否則換素材時舊詞不會移除。`) : '',
-      h('div', {}, items.length ? items : h('span', { class: 'hint' }, '還沒有素材')), manualForm(cat)));
-  }
-  renderCombos();
-}
+function renderDiff() { SECS.forEach(([s]) => renderSide(s)); renderCombos(); }
 
 function exportDiff() {
-  const { list } = combos();
-  const picked = list.filter(c => !diff.skip.has(comboKey(c)));
+  const picked = combos().list.filter(c => !diff.skip.has(comboKey(c)));
   const lines = picked.map(c => { const r = buildCombo(c.choice); return buildBatchLine(r.prompt, r.negative).line; }).filter(Boolean);
   if (!lines.length) return toast('沒有可匯出的組合', true);
+  if (lines.length > 100 && !confirm(`將匯出 ${lines.length} 行，確定嗎？`)) return;
+  learn();
   const name = outName() + '_diff';
   download(name + '.txt', lines.join('\r\n') + '\r\n');
   setTimeout(() => download(name + '.json', JSON.stringify({ ...snapshot(), library: lib.materials, exclusions: lib.exclusions, combos: picked.map(comboKey) }, null, 1)), 300);
@@ -240,11 +258,10 @@ function exportDiff() {
 function showPage(n) {
   $('#page1').style.display = n === 1 ? '' : 'none'; $('#page2').style.display = n === 2 ? '' : 'none';
   $('#tab1').className = n === 1 ? 'primary' : ''; $('#tab2').className = n === 2 ? 'primary' : '';
-  if (n === 2) renderDiff();
+  if (n === 2) { learn(); renderDiff(); }
 }
 function initDiff() {
   $('#tab1').onclick = () => showPage(1); $('#tab2').onclick = () => showPage(2);
-  $('#baseIn').addEventListener('change', loadBase);
   const ex = $('#dExcl'); ex.value = lib.exclusions;
   ex.addEventListener('change', () => { lib.exclusions = ex.value; saveLib(); renderCombos(); });
   $('#dExport').onclick = exportDiff;

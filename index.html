@@ -49,6 +49,11 @@ h3 .n{color:var(--muted);font-weight:normal}
 .warn{color:var(--bad)}
 .note{color:var(--muted);font-size:12px}
 .ghead select{font:inherit;font-size:12px;color:var(--text);background:var(--field);border:1px solid var(--line);border-radius:5px}
+.blk{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:4px 8px;border:1px solid var(--line);border-radius:6px;margin:4px 0;background:var(--bg)}
+.blk .ghead{flex:1;margin:0;min-width:0}
+.blk.sub{margin-left:24px;color:var(--muted);font-size:12px}
+.blk .wide{flex:1;min-width:0}
+.slot{border:1px solid var(--line);border-left:4px solid var(--ok);border-radius:6px;margin:6px 0;padding:6px 8px;background:var(--panel)}
 .row input.neww{border-color:var(--accent);border-width:2px}
 .name-in{font:inherit;width:170px;color:var(--text);background:var(--input-fill);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
 .row .trans-in{background:transparent}
@@ -108,11 +113,12 @@ pre{white-space:pre-wrap;word-break:break-all;background:var(--head);padding:8px
   </section>
 </main>
 <div id="page2" style="display:none">
-  <section class="panel"><h2>底圖 <label class="btn" for="baseIn">匯入底圖（txt 或 json）</label><small>沒匯入時使用第 1 頁編輯區</small></h2><div class="body" id="dBase"></div></section>
-  <section class="panel"><h2>差分素材 <button id="libOut">匯出素材庫</button><label class="btn" for="libIn">匯入素材庫</label></h2><div class="body" id="dCats"></div></section>
+  <section class="panel"><h2>素材庫 <button id="libOut">匯出素材庫</button><label class="btn" for="libIn">匯入素材庫</label><small>第 1 頁分好大類的組會自動進來；內容和順序與第 1 頁共用</small></h2></section>
+  <section class="panel"><h2>Prompt 正向 <small>拖曳 ⋮⋮ 或按 ▲▼ 調整順序</small></h2><div class="body" id="dSide-prompt"></div></section>
+  <section class="panel"><h2>Negative prompt 反向 <small>預設不變動，要變動再勾選素材</small></h2><div class="body" id="dSide-negative"></div></section>
   <section class="panel"><h2>互斥清單 <small>一行一對，用 | 分隔，例如 open mouth | closed lips（只警告，不刪除）</small></h2><div class="body"><textarea id="dExcl" rows="3"></textarea></div></section>
   <section class="panel"><h2>組合 <button id="dExport" class="primary">匯出差分 txt＋json</button></h2><div class="body" id="dCombos"></div></section>
-  <input id="baseIn" type="file" accept=".txt,.json"><input id="libIn" type="file" accept=".json">
+  <input id="libIn" type="file" accept=".json">
 </div>
 <div id="toast"></div>
 <input id="appendIn" type="file" accept=".txt,text/plain">
@@ -438,7 +444,7 @@ function dropBefore(sec, item, target) {
   if (!target.group) forget(sec, item);
   item.group = target.group; arr.splice(arr.indexOf(target), 0, item); renderRight(sec);
 }
-function addGroup(sec, name, category) { const g = { id: 'g' + (++gidSeq), name, category: category || (VCATS.includes(name) ? name : '共用'), collapsed: false }; state.groups[sec].push(g); return g; }
+function addGroup(sec, name, category) { const g = { id: 'g' + (++gidSeq), name, category: category || (VCATS.includes(name) ? name : 'commons'), collapsed: false }; state.groups[sec].push(g); return g; }
 function moveGroup(sec, g, dir) {
   const gs = state.groups[sec], i = gs.indexOf(g), j = i + dir; if (j < 0 || j >= gs.length) return;
   [gs[i], gs[j]] = [gs[j], gs[i]]; renderRight(sec);
@@ -524,8 +530,8 @@ function groupBox(sec, g) {
     h('span', { class: 'n' }, `${items.filter(i => i.word.trim()).length} 筆`),
     h('button', { class: 'small', title: '在此組新增一列', onclick: () => { arr.push(blankItem(g.id)); g.collapsed = false; renderRight(sec); } }, '＋'),
     h('select', { title: '大類（差分時整類替換）', onchange: e => { g.category = e.target.value; renderRight(sec); } },
-      CATS.map(c => h('option', { value: c, textContent: c, selected: (g.category || '共用') === c }))),
-    h('button', { class: 'small', title: '把這組存到素材庫（含同名同大類的反向組）', onclick: () => saveGroupAsMaterial(sec, g) }, '存素材'),
+      CATS.map(c => h('option', { value: c, textContent: c, selected: (g.category || 'commons') === c }))),
+    h('button', { class: 'small', title: '分好大類的組會自動進素材庫；改過內容或權重、想另外留一份時按這裡另存新版', onclick: () => saveGroupAsMaterial(sec, g) }, '另存新版'),
     h('button', { class: 'small', title: '整組上移', onclick: () => moveGroup(sec, g, -1) }, '▲'),
     h('button', { class: 'small', title: '整組下移', onclick: () => moveGroup(sec, g, 1) }, '▼'),
     h('button', { class: 'small', title: '拆組：詞移回未分組，不會刪除', onclick: () => dissolveGroup(sec, g) }, '拆組'));
@@ -673,7 +679,7 @@ function applySnapshot(o) {
   const str = v => String(v ?? '');
   const groups = {}, right = {};
   for (const [sec] of SECS) {
-    groups[sec] = ((b.groups || {})[sec] || []).map(g => ({ id: str(g.id), name: str(g.name), category: CATS.includes(g.category) ? g.category : '共用', collapsed: !!g.collapsed }));
+    groups[sec] = ((b.groups || {})[sec] || []).map(g => ({ id: str(g.id), name: str(g.name), category: CATS.includes(normCat(g.category)) ? normCat(g.category) : 'commons', collapsed: !!g.collapsed }));
     const ids = new Set(groups[sec].map(g => g.id));
     right[sec] = b[sec].map(i => ({ word: str(i.word), weight: str(i.weight), group: ids.has(i.group) ? i.group : '' }));
   }
